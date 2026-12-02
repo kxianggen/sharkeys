@@ -24,3 +24,15 @@ The `run.json` files of run-2 and run-3 say `sim-v2` / `sim-v3`: they were writt
   - Invented-part flags: dropped the generic word "mode" from the brand list; one flag per term per session.
   - Not changed, on purpose: the persona is not told that Meg's chat can't change the builds panel, because a real user isn't told either.
 - **simulator-2 → simulator-3** (after reading run-2's transcripts): the screen summary lists all six parts of each build (case, PCB, plate, switches, keycaps, stabilizers), as the build card does. Run-2 showed only case, switches and keycaps, which misled at least one persona (p02 couldn't see the plate).
+- **simulator-3 → simulator-4** (WS4, HQ-approved 2 Dec): adds one persona action, clicking a refine chip (Quieter / Cheaper / More premium / Different colour / Wireless / Smaller) under the selected build. A click goes through the UI's own `applyRefineChip` and `/api/recommendations/refine`, makes no AI call on the app side, and does nothing when no build is on screen or the chip is greyed out. Everything else (screen view, search, chat, photo, judge input) is the same as simulator-3.
+  - One nuance: the persona's instructions describe the buttons from turn 1, even before a build is on screen, so a persona's wording or choices can shift slightly even in sessions where it never clicks.
+  - The judge (rubric-v3) is unchanged.
+
+## Which simulator a run must use (frozen, HQ)
+
+| runs | simulator | rubric | how |
+|---|---|---|---|
+| "before": canonical run-3 and the **2 repeat baseline runs** | **simulator-3** | rubric-v3 | run `simulate.ts` from commit **`8bbd020`** (v2 before WS4), e.g. in a separate worktree, against the app at that commit |
+| "after": WS1 and WS4 measurements | **simulator-4** | rubric-v3 | run from `v2`'s head |
+
+Compare "after" runs with the canonical baseline `results/2026-11-27-v2-ws0-foundation-2.md`. `tests/v2/frozen-eval.test.ts` pins simulator-4 + rubric-v3 on `v2`.
