@@ -1,10 +1,16 @@
 /**
- * Frozen measurement versions for the rest of v2 (HQ decision, 27 Nov 2026).
+ * Frozen measurement versions for the rest of v2 (HQ decisions, 27 Nov and
+ * 2 Dec 2026).
  *
- * Every later run (repeat baselines, WS1 "after", WS4 "after") uses
- * simulator-3 + rubric-v3, so before/after numbers are comparable.
- * tests/v2/frozen-eval.test.ts fails if these, or the files that implement
- * them, change. Changing them needs HQ approval and a new baseline.
+ * The judge is frozen at rubric-v3. The simulator is frozen at simulator-4
+ * (HQ-approved WS4 change). tests/v2/frozen-eval.test.ts fails if these, or
+ * the files that implement them, change. Changing them needs HQ approval and
+ * a new baseline.
+ *
+ * Which run uses which simulator:
+ *  - "before": the canonical baseline (run-3) and the 2 repeat baseline runs
+ *    use simulator-3 + rubric-v3, run from commit 8bbd020 (v2 before WS4).
+ *  - "after" runs (WS1, WS4) use simulator-4 + rubric-v3, from v2's head.
  *
  * Simulator history:
  *  simulator-1: smoke test and pilot.
@@ -13,9 +19,14 @@
  *    on-screen build. The persona is deliberately NOT told that chat can't
  *    change the builds panel: a real user isn't told either.
  *  simulator-3: the screen lists all six parts of each build, like the card.
- * (The first runs recorded these as "sim-v2"/"sim-v3"; see eval/v2/runs/README.md.)
+ *  simulator-4: simulator-3 plus the refine-chip action (WS4): the persona can
+ *    click Quieter / Cheaper / More premium / Different colour / Wireless /
+ *    Smaller under the selected build. Clicks only work when a build is on
+ *    screen, but the persona's instructions describe the buttons from turn 1.
+ * (The first runs recorded simulator-2/3 as "sim-v2"/"sim-v3"; see
+ * eval/v2/runs/README.md.)
  */
-export const SIM_VERSION = "simulator-3";
+export const SIM_VERSION = "simulator-4";
 
 /** Must equal RUBRIC_VERSION in ./judge.ts (checked by the freeze test). */
 export const FROZEN_RUBRIC_VERSION = "rubric-v3";

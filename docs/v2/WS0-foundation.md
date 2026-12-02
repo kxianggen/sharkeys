@@ -266,6 +266,7 @@ HQ turned these into WS1's work list: `docs/v2/ws0-baseline-findings.md`.
 5. **LATER:** after Jayson's top-up, run 2 more baseline runs on this branch's code (simulator-3, rubric-v3) before WS1 merges. Expected cost about USD 0.50.
 6. **LATER, at the v2 wrap-up:** `LIVE_SITE_URL`, the PostHog key on Vercel, and the deploy.
 7. **Frozen (follow-up decision):** rubric-v3 is canonical, and simulator-3 + rubric-v3 are frozen for the rest of v2. Every later run (repeat baselines, WS1 "after", WS4 "after") uses them. `tests/v2/frozen-eval.test.ts` fails CI if the judge, simulator, invented-parts check or personas change. The catalogue is not frozen, so the judge's catalogue facts follow WS2's catalogue. The p15 self-contradiction stays as a known judge weakness.
+8. **simulator-4 (2 Dec):** WS4's refine-chip action is approved as simulator-4 (= simulator-3 + chip clicks). The freeze test now pins simulator-4 + rubric-v3. The canonical "before" stays run-3 (simulator-3, rubric-v3); the 2 repeat baseline runs use simulator-3 on commit `8bbd020`; "after" runs use simulator-4. Details in `eval/v2/runs/README.md`.
 
 ### Done-when status
 
