@@ -35,6 +35,7 @@ import { execSync } from "node:child_process";
 import OpenAI from "openai";
 
 import { keyboardComponents } from "@/data";
+import { getKeycapColours } from "@/lib/recommendations/refine";
 
 import { loadEnvFile } from "../load-env-file";
 import {
@@ -44,6 +45,7 @@ import {
   emptyAppState,
   sendChat,
   sendPhoto,
+  sendRefine,
   sendSearch,
   type AppCallRecord,
   type AppReply,
@@ -64,6 +66,7 @@ import {
   type Persona,
 } from "./lib/persona";
 import { addUsage, costUSD, zeroUsage, type TokenUsage } from "./lib/pricing";
+import { SIM_VERSION } from "./lib/versions"; // frozen: simulator-3 (HQ, 27 Nov)
 
 loadEnvFile();
 
@@ -82,17 +85,6 @@ const { values: args } = parseArgs({
   },
 });
 
-// Bump when the simulator's view of the app changes, so runs stay comparable.
-// Named simulator-1/2/3 so they never clash with the project's "v2".
-// (The first runs on 27 Nov recorded these as "sim-v2"/"sim-v3"; see
-// eval/v2/runs/README.md for the mapping.)
-//  simulator-1: smoke test and pilot.
-//  simulator-2: search reply mirrors the UI (build cards only, or the
-//    empty-state text), Meg's part chips are shown, accept needs an
-//    on-screen build. The persona is deliberately NOT told that chat can't
-//    change the builds panel: a real user isn't told either.
-//  simulator-3: the screen lists all six parts of each build, like the card.
-const SIM_VERSION = "simulator-3";
 
 const MAX_TURNS = Number(args["max-turns"]);
 const RUNS = Number(args.runs);
@@ -161,6 +153,8 @@ async function checkServer() {
 }
 
 const catalogue = keyboardComponents.map((c) => ({ id: c.id, name: c.name, brand: c.brand }));
+// "Different colour" only offers colours some keycap actually has (as in the UI).
+const keycapColours = getKeycapColours(keyboardComponents);
 
 async function runSession(
   client: OpenAI,
@@ -218,6 +212,11 @@ async function runSession(
     try {
       if (action.action === "photo" && persona.photo) {
         reply = await sendPhoto(BASE_URL, state, persona.photo, action.message);
+      } else if (action.action === "refine") {
+        // v2 WS4 chip click: no typing, no AI call on the app side.
+        reply = action.chip
+          ? await sendRefine(BASE_URL, state, action.chip, keycapColours)
+          : { text: "(No button was clicked.)", calls: [], returnedIds: [], buildsChanged: false };
       } else if (action.action === "chat") {
         // Meg's panel also works before any search, exactly like the UI.
         reply = await sendChat(BASE_URL, state, action.message);
@@ -246,7 +245,8 @@ async function runSession(
     turns.push({
       turn,
       action: action.action,
-      userMessage: action.message,
+      userMessage:
+        action.action === "refine" ? `clicks ${action.chip ?? "nothing"}` : action.message,
       appReply: reply.text,
       screen,
       calls: reply.calls,
