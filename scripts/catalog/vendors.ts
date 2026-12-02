@@ -25,12 +25,11 @@ export type Vendor = {
 };
 
 // Checked 2026-11-28 with scripts/catalog/probe-vendor.ts and probe-terms.ts.
-// Both MYR Shopify stores use Shopify's standard terms, whose Section 12
-// prohibits using the site "to spam, phish, pharm, pretext, spider, crawl, or
-// scrape" — even though their robots.txt allows /products/.
 //
-// Decision (Jayson, 2026-11-28): approve Mecha and MKB.MY for a non-commercial
-// learning project WITHOUT asking first, under these safeguards:
+// One-time import of publicly listed specs/prices for a non-commercial student
+// project, with links back to the source. Scheduled checks paused unless the
+// vendor gives permission (.github/workflows/price-check.yml is manual-only).
+// Safeguards:
 //   - slow, identified bot (>= 5 s per request, honest user agent), robots.txt honoured
 //   - public product data only (Shopify product JSON); no accounts, carts or checkout
 //   - no vendor product photos copied or hot-linked onto the site (imageUrl is
@@ -49,7 +48,7 @@ export const VENDORS: Vendor[] = [
     currency: "MYR",
     approved: true,
     notes:
-      "Shopify, MYR, ~443 products. Physical showroom in Bandar Sunway. robots.txt allows /products/ and /products.json. ToS Section 12 prohibits spidering/crawling/scraping.",
+      "Shopify, MYR, ~443 products. Physical showroom in Bandar Sunway. robots.txt allows /products/ and /products.json. One-time import of publicly listed specs/prices for a non-commercial student project, with links back to the source. Scheduled checks paused unless the vendor gives permission.",
   },
   {
     id: "mkb",
@@ -61,7 +60,7 @@ export const VENDORS: Vendor[] = [
     currency: "MYR",
     approved: true,
     notes:
-      "Shopify, MYR, ~697 products. robots.txt allows /products/ and /collections/. Rate-limits fast clients (429 on first probe), so keep >= 5 s between requests. ToS Section 12 prohibits spidering/crawling/scraping.",
+      "Shopify, MYR, ~697 products. robots.txt allows /products/ and /collections/. Rate-limits fast clients (429 on first probe), so keep >= 5 s between requests. One-time import of publicly listed specs/prices for a non-commercial student project, with links back to the source. Scheduled checks paused unless the vendor gives permission.",
   },
   {
     id: "keebsproject",

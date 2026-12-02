@@ -1,5 +1,5 @@
 /**
- * Weekly price comparison (v2 WS2, subtask 7). Pure logic: given what a part's
+ * Price comparison (v2 WS2, subtask 7). Pure logic: given what a part's
  * source page shows now, decide ok / changed / gone and what to propose.
  *
  * - Parts priced from their own listing (imported, vendor_listed): propose
@@ -132,7 +132,7 @@ export function renderPriceReport(
   rows: { part: KeyboardComponent; entry: PriceCheckEntry; url: string }[],
 ): string {
   const lines = [
-    `## Weekly price check · ${summary.checkedAt.slice(0, 10)}`,
+    `## Price check · ${summary.checkedAt.slice(0, 10)}`,
     "",
     `Checked ${summary.checked} of ${summary.withSource} parts that have a source page (${summary.totalParts} parts in the catalogue; the rest are modelled estimates with no page). ${summary.ok} unchanged · **${summary.changed} changed** · ${summary.gone} gone · ${summary.errors} errors · ${summary.requests} network requests.`,
     "",

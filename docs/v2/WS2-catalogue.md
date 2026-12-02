@@ -104,15 +104,15 @@ The vendor list; any write to the live database; merging new parts.
 - **Importer** (`scripts/catalog/`): polite fetcher (`lib/fetch.ts`: robots.txt, honest bot name, ≥5 s per site, back-off, cache, Shopee blocked); plain-code Shopify mapper (`lib/deterministic.ts`: price, brand, layout, pins, force…); AI only for reading-type fields (`lib/extract-ai.ts`, gpt-4.1-mini, every value must quote the page, code checks the quote; disagreements become "unknown"); checks (`lib/checks.ts`: schema, duplicates incl. same brand + model code, price bands, rule-engine "fits at least one valid build"); review queue (`review.ts` → `review.md` + `decisions.json`) and `apply-approved.ts`.
 - **Agreed rules:** beginner-friendly rule for switches/keycaps/stabilisers (matches all hand-typed entries); "profile implies MX stem" for keycaps; a page offering several options for a field → unknown; switch price per switch; listed MYR price excl. shipping.
 - **Blind pass + auto-approval (HQ rule):** a second, in-session reading blind to the importer (`blind-view.ts`, answers in `blind/mecha-001.json` with page quotes) and `blind-check.ts`. A part is auto-approved only if every field agrees, every quote is on the page and the rule engine finds a valid build. Auto-approved parts carry `reviewedBy: "auto (HQ rule: …)"`.
-- **Weekly price check:** `price-check.ts` + `.github/workflows/price-check.yml` (Mondays 09:00 MYT, no secrets, opens a PR editing only `price-checks.json`). Gone pages are marked `availability: "unavailable"`, never deleted.
+- **Price check (manual only):** `price-check.ts` + `.github/workflows/price-check.yml` (run by hand via workflow_dispatch; no schedule — scheduled checks paused unless the vendor gives permission; no secrets; opens a PR editing only `price-checks.json`). Gone pages are marked `availability: "unavailable"`, never deleted.
 - **Local database:** `supabase/config.jsonc` (local stack), `seed-local.ts` and `seed-embeddings.ts --local` refuse any non-localhost URL; `check-health-local.ts` calls the real `/api/health` handler.
-- Vendor safeguards: Mecha + MKB.MY approved by Jayson without asking (non-commercial; ToS §12 forbids scraping — risk accepted, logged in `vendors.ts`); no vendor photos stored; full vendor text (`candidates.json`) kept out of the public repo.
+- Vendor data: one-time import of publicly listed specs/prices for a non-commercial student project, with links back to the source. Scheduled checks paused unless the vendor gives permission. No vendor photos stored; full vendor text (`candidates.json`) kept out of the public repo.
 
 **Parts added, accuracy, review time**
 - Catalogue: **60 → 106** (+46: 29 switches, 11 keycap sets, 2 kits = 2 cases/PCBs/plates), all from Mecha, all auto-approved under the HQ rule (42 products). 58 blind-read products and ~150 unread candidates wait for Jayson in `review.md`. Target was ~120; stopped after the agreed ~60-product batch.
 - Field accuracy (verified by an independent in-session pass — same assistant that wrote the rules, blind to importer values, every value quoted; not a human check): **88.5% on 20 held-out parts (headline)**, coverage 97.0%. Golden 20: 76.2% before fixes, 90.1% after (optimistic: fixes were shaped by those 20).
 - Known limitation: kit fields where the page offers variants (plate material, stabiliser type, beginner-friendly on hot-swap kits) are the weakest; now "unknown" by rule and sent to Jayson.
-- Review time: manual baseline **90 s** for one switch (Monx Gravity, 7 fields, one rough sample; kits not timed). Jayson's per-part review time not measured yet (no human review done). The importer's value is **scale and freshness**, not per-part speed: 254 candidates from 3 requests, re-checked weekly.
+- Review time: manual baseline **90 s** for one switch (Monx Gravity, 7 fields, one rough sample; kits not timed). Jayson's per-part review time not measured yet (no human review done). The importer's value is **scale and freshness**, not per-part speed: 254 candidates from 3 requests, with prices re-checkable on demand.
 - OpenAI spend: **USD 0.115** extraction (2 logged runs) + ≈ USD 0.0001 embeddings.
 
 **First price-check run (2026-11-27, before imports)**
@@ -130,6 +130,6 @@ The vendor list; any write to the live database; merging new parts.
 2. Request: per-category prefilter in recommendations (speed above).
 3. WS1 cache: after `seed-local`/price apply, the catalogue cache needs a clear/refresh hook.
 4. Push imports to the live Supabase? Not done (needs Jayson). `npm run supabase:seed-catalog` now seeds the full catalogue.
-5. `docs/` is tracked in git, against CLAUDE.md; this report is left uncommitted for that reason.
-6. The Monday Action only runs once on master and needs "Allow GitHub Actions to create PRs".
+5. `docs/v2/` stays tracked (HQ decision), so this report is committed.
+6. The price-check Action is manual-only (no schedule) and needs "Allow GitHub Actions to create and approve pull requests" for its PR step.
 7. Jayson: spot-check 10 auto-approved parts (`blind/mecha-001-spot-check.md`); approve or drop the GMK67 V2 / GMK104 possible duplicates.

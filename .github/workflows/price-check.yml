@@ -1,19 +1,17 @@
-# Weekly price check (v2 WS2).
-# Every Monday 09:00 Malaysia time it re-fetches each catalogue part's vendor
-# page (slowly, honouring robots.txt), compares prices and, if anything changed
-# or a page disappeared, opens a "price changes" PR that edits only
-# src/data/imported/price-checks.json. Merging that PR is Jayson's approval.
+# Price check (v2 WS2). MANUAL ONLY.
+# Scheduled checks are paused unless the vendor gives permission, so this runs
+# only when started by hand (Actions → Price check → Run workflow). It
+# re-fetches each catalogue part's vendor page (slowly, honouring robots.txt),
+# compares prices and, if anything changed or a page disappeared, opens a
+# "price changes" PR that edits only src/data/imported/price-checks.json.
+# Merging that PR is Jayson's approval.
 #
-# Needs no secrets and never touches a database. Scheduled workflows run from
-# the default branch, so the Monday schedule starts once this file is on master;
-# until then it can be started by hand (Actions → Weekly price check → Run).
-# The repo setting "Allow GitHub Actions to create and approve pull requests"
-# must be on for the PR step.
-name: Weekly price check
+# Needs no secrets and never touches a database. The repo setting "Allow GitHub
+# Actions to create and approve pull requests" must be on for the PR step.
+name: Price check
 
 on:
-  schedule:
-    - cron: "0 1 * * 1" # Monday 01:00 UTC = 09:00 MYT
+  # No schedule: paused unless the vendor gives permission.
   workflow_dispatch:
 
 permissions:
@@ -53,7 +51,7 @@ jobs:
           add-paths: |
             src/data/imported/price-checks.json
             scripts/catalog/price-reports/
-          commit-message: "chore(prices): weekly price check"
-          title: "Price changes: weekly check"
+          commit-message: "chore(prices): price check"
+          title: "Price changes: manual check"
           body-path: ${{ steps.check.outputs.report }}
           labels: price-check

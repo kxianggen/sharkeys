@@ -1,5 +1,5 @@
 {
-  "_note": "Approved weekly price checks (scripts/catalog/price-check.ts). The Monday GitHub Action proposes changes to this file in a PR; merging the PR is the approval.",
+  "_note": "Approved price checks (scripts/catalog/price-check.ts, run by hand; scheduled checks paused unless the vendor gives permission). The manual GitHub Action proposes changes to this file in a PR; merging the PR is the approval.",
   "checks": {
     "case_weikav_star80_tkl_aluminum": {
       "lastCheckedAt": "2026-11-27T07:11:58.021Z",

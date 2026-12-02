@@ -1,7 +1,8 @@
 #!/usr/bin/env tsx
 /**
- * Weekly price check (v2 WS2, subtask 7). Run by .github/workflows/price-check.yml
- * every Monday, or by hand. Needs no secrets and touches no database.
+ * Price check (v2 WS2, subtask 7). Manual only: run by hand or via
+ * .github/workflows/price-check.yml (workflow_dispatch). Scheduled checks are
+ * paused unless the vendor gives permission. Needs no secrets and touches no database.
  *
  * Re-fetches each part's source page once (kit parts share one page), compares
  * the price, writes src/data/imported/price-checks.json and a report
