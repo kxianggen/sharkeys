@@ -21,7 +21,7 @@ import {
 
 import { refineChips } from "./refine";
 
-const recommendationComponentIdsSchema = z
+export const recommendationComponentIdsSchema = z
   .object({
     case: z.string().min(1),
     pcb: z.string().min(1),

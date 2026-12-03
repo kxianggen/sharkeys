@@ -666,7 +666,7 @@ function createRecommendationBuild({
   };
 }
 
-function estimateBuildPrice(components: RecommendationComponents): PriceEstimate | null {
+export function estimateBuildPrice(components: RecommendationComponents): PriceEstimate | null {
   const prices = requiredComponentCategories
     .map((category) => {
       const price = components[category].price;

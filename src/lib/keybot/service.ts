@@ -3,7 +3,7 @@ import type OpenAI from "openai";
 import { z } from "zod";
 
 import { invokeKeybotAgent } from "@/lib/agent/graph";
-import { defaultVisionModel } from "@/lib/ai";
+import { defaultVisionModel, extractKeyboardIntent } from "@/lib/ai";
 import { generateRecommendationsFromMessage } from "@/lib/recommendations";
 import {
   getCatalogComponents,
@@ -75,7 +75,7 @@ export type KeybotFacts = {
 const maxRelevantComponents = 8;
 const maxRelatedComponentIds = 8;
 
-const keybotOpenAIOutputSchema = z
+export const keybotOpenAIOutputSchema = z
   .object({
     answer: z.string().min(1).max(1400),
     relatedComponentIds: z.array(z.string().min(1)).max(maxRelatedComponentIds),
@@ -114,7 +114,7 @@ export function composeKeybotSystemPrompt(hasImage: boolean): string {
 // Meg can actually see. The grounding principle is absolute: Meg may describe
 // what is observable but must never assert a specific brand/model as fact from
 // an image.
-const imageHonestyRules = [
+export const imageHonestyRules = [
   "A build photo from this post is attached and you can see it. Ground your answer in what the image actually shows.",
   'You MAY describe directly observable properties in hedged language: layout size (e.g. 60%, 65%, TKL), apparent colour and finish, and obvious materials — phrase them as your read of the photo ("that looks like a sage-green 65% case"), never as certain fact.',
   'Colour is directly observable, so you may assess it (e.g. "more of a sage/muted green than a forest green") — still framed as how the photo reads to you, not absolute fact.',
@@ -241,13 +241,20 @@ export async function prepareKeybotFacts(
   request: KeybotRequest,
   classification: KeybotClassification,
   options: GenerateKeybotResponseOptions = {},
+  // v2 WS1. "default": the legacy single-call compose (TTFT bench).
+  // "offline": recommendations read the message with the keyword parser only,
+  // so the deterministic answer never makes a second AI call.
+  // "agent": no recommendations; the agent searches with its own tool.
+  mode: KeybotFactsMode = "default",
 ): Promise<KeybotFacts> {
   const catalogComponents = needsCatalogComponents(request, classification)
     ? options.catalogComponents ?? (await getCatalogComponents())
     : [];
 
-  return buildKeybotFacts(request, catalogComponents, classification);
+  return buildKeybotFacts(request, catalogComponents, classification, mode);
 }
+
+export type KeybotFactsMode = "default" | "offline" | "agent";
 
 // The OpenAI compose request for a grounded reply. Shared by the live
 // `responses.parse` call and the time-to-first-token bench
@@ -303,6 +310,7 @@ async function buildKeybotFacts(
   request: KeybotRequest,
   catalogComponents: readonly KeyboardComponent[],
   classification: KeybotClassification,
+  mode: KeybotFactsMode,
 ): Promise<KeybotFacts> {
   const relevantComponents = shouldSearchCatalogRelevance(classification)
     ? findRelevantCatalogComponents(request.message, catalogComponents)
@@ -318,10 +326,16 @@ async function buildKeybotFacts(
       )
     : null;
   const recommendationResult =
-    classification === "build_request"
+    classification === "build_request" && mode !== "agent"
       ? await generateRecommendationsFromMessage(
           { message: request.message },
-          { catalogComponents },
+          {
+            catalogComponents,
+            extraction:
+              mode === "offline"
+                ? await extractKeyboardIntent({ message: request.message }, { apiKey: "" })
+                : undefined,
+          },
         )
       : null;
   const clarificationQuestion = buildClarificationQuestion(
@@ -1129,7 +1143,7 @@ function buildClarificationQuestion(
 // formatting differences ("RM 130" vs "MYR130.00") cannot dodge the guard.
 // Includes the summed selected-build total, since phrasing a legitimate total
 // is expected model behaviour.
-function collectGroundedAmounts(facts: KeybotFacts) {
+export function collectGroundedAmounts(facts: KeybotFacts) {
   const amounts = new Set<string>();
   const add = (value: number | null | undefined) => {
     if (typeof value === "number" && Number.isFinite(value)) {
@@ -1207,7 +1221,7 @@ function sanitizeOpenAIAnswer(
   return trimmed;
 }
 
-function createFallbackResponse(
+export function createFallbackResponse(
   facts: KeybotFacts,
   source: KeybotSource,
   options: { error?: string } = {},
@@ -1277,7 +1291,7 @@ export function buildOpenAIPromptPayload(facts: KeybotFacts) {
   };
 }
 
-function getRecentMessages(request: KeybotRequest) {
+export function getRecentMessages(request: KeybotRequest) {
   return (
     request.context?.recentMessages ??
     request.context?.conversationHistory ??
@@ -1285,7 +1299,7 @@ function getRecentMessages(request: KeybotRequest) {
   );
 }
 
-function toComponentFact(component: KeyboardComponent) {
+export function toComponentFact(component: KeyboardComponent) {
   return {
     id: component.id,
     category: component.category,
@@ -1313,7 +1327,7 @@ function toComponentFact(component: KeyboardComponent) {
   };
 }
 
-function collectRelatedComponentIds(facts: KeybotFacts) {
+export function collectRelatedComponentIds(facts: KeybotFacts) {
   const ids = new Set<string>();
 
   for (const component of facts.relevantComponents) {
@@ -1372,7 +1386,7 @@ function getMetadataString(
   return typeof value === "string" ? value : undefined;
 }
 
-function formatOpenAIError(error: unknown) {
+export function formatOpenAIError(error: unknown) {
   if (error instanceof Error && error.message) {
     return `OpenAI Keybot generation failed: ${error.message}`;
   }
