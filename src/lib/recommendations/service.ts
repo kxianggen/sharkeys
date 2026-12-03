@@ -593,8 +593,26 @@ function compareRecommendations(
     return left.warnings.length - right.warnings.length;
   }
 
-  return (left.estimatedPrice ?? Number.POSITIVE_INFINITY) -
+  const priceDifference =
+    (left.estimatedPrice ?? Number.POSITIVE_INFINITY) -
     (right.estimatedPrice ?? Number.POSITIVE_INFINITY);
+
+  if (priceDifference !== 0 && !Number.isNaN(priceDifference)) {
+    return priceDifference;
+  }
+
+  // Last tie-break on the parts themselves, so two equally good builds always
+  // come out in the same order, whatever order the catalogue arrived in.
+  const leftKey = buildIdentityKey(left);
+  const rightKey = buildIdentityKey(right);
+
+  return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+}
+
+function buildIdentityKey(recommendation: ValidatedRecommendationBuild) {
+  return requiredComponentCategories
+    .map((category) => recommendation.componentIds[category])
+    .join("|");
 }
 
 /**
