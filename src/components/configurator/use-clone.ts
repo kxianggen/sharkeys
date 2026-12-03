@@ -95,9 +95,7 @@ export function useClone({
             clarificationQuestion: null,
           }),
           // No text was interpreted: the intent is rebuilt from the link.
-          // "fallback_error" is the extraction source that carries no
-          // "OpenAI key is not configured" banner and no AI claim.
-          source: "fallback_error",
+          source: "structured",
           kitId,
         }),
       });

@@ -522,8 +522,13 @@ export async function prepareIntentMatchesAsync(
 
   // Drop low-confidence results before merging — sub-threshold matches are
   // off-profile noise (e.g. clicky switches ranking in a "buttery smooth" query).
+  // Only parts still in the (possibly constrained) catalogue: the vector
+  // store knows every part, including ones a hard constraint ruled out.
+  const allowedIds = new Set(
+    (components ?? keyboardComponents).map((component) => component.id),
+  );
   const aboveThreshold = semanticResults.filter(
-    (r) => r.similarity >= semanticSimilarityThreshold,
+    (r) => r.similarity >= semanticSimilarityThreshold && allowedIds.has(r.id),
   );
 
   if (aboveThreshold.length === 0) return base;

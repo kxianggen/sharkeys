@@ -6,6 +6,18 @@ export {
   scoreRecommendation,
 } from "./service";
 export {
+  applyHardConstraints,
+  deriveConstraintsFromMessage,
+  findNamedParts,
+  hardConstraintsSchema,
+  resolvePartName,
+  type HardConstraints,
+} from "./constraints";
+export {
+  closestOverBudgetSchema,
+  recommendationBlockerSchema,
+  type ClosestOverBudget,
+  type RecommendationBlocker,
   recommendationResultSchema,
   recommendationsApiResponseSchema,
   recommendationsRequestSchema,
