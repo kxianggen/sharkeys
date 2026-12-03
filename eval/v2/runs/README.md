@@ -27,12 +27,17 @@ The `run.json` files of run-2 and run-3 say `sim-v2` / `sim-v3`: they were writt
 - **simulator-3 → simulator-4** (WS4, HQ-approved 2 Dec): adds one persona action, clicking a refine chip (Quieter / Cheaper / More premium / Different colour / Wireless / Smaller) under the selected build. A click goes through the UI's own `applyRefineChip` and `/api/recommendations/refine`, makes no AI call on the app side, and does nothing when no build is on screen or the chip is greyed out. Everything else (screen view, search, chat, photo, judge input) is the same as simulator-3.
   - One nuance: the persona's instructions describe the buttons from turn 1, even before a build is on screen, so a persona's wording or choices can shift slightly even in sessions where it never clicks.
   - The judge (rubric-v3) is unchanged.
+- **simulator-4 → simulator-5** (WS1, HQ-approved 2 Dec): Meg can now change the builds from chat, so the simulator does what the configurator does with her reply.
+  - Chat sends the builds on screen (`currentBuilds`, with the selected one marked) and `canShowBuilds: true`, as `buildKeybotRequestContext` does.
+  - When the reply carries a `show_builds` action, the new builds replace the old ones, card 1 is selected, and the persona sees Meg's reply plus the same "(via Meg)" change line the UI shows. Before, `sendChat` always kept the builds unchanged.
+  - Persona, personas, invented-parts check and judge (rubric-v3) are unchanged.
 
 ## Which simulator a run must use (frozen, HQ)
 
 | runs | simulator | rubric | how |
 |---|---|---|---|
 | "before": canonical run-3 and the **2 repeat baseline runs** | **simulator-3** | rubric-v3 | run `simulate.ts` from commit **`8bbd020`** (v2 before WS4), e.g. in a separate worktree, against the app at that commit |
-| "after": WS1 and WS4 measurements | **simulator-4** | rubric-v3 | run from `v2`'s head |
+| "after": WS4 measurements | simulator-4 | rubric-v3 | run from `v2`'s head before WS1 |
+| "after": WS1 measurements | **simulator-5** | rubric-v3 | run from `v2`'s head |
 
-Compare "after" runs with the canonical baseline `results/2026-11-27-v2-ws0-foundation-2.md`. `tests/v2/frozen-eval.test.ts` pins simulator-4 + rubric-v3 on `v2`.
+Compare "after" runs with the canonical baseline `results/2026-11-27-v2-ws0-foundation-2.md`. `tests/v2/frozen-eval.test.ts` pins simulator-5 + rubric-v3 on `v2`.
