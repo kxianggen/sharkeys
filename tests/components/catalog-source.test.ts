@@ -1,12 +1,20 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { keyboardComponents, supabaseKeyboardComponentSeed } from "@/data";
 import {
+  CATALOG_CACHE_TTL_MS,
+  clearCatalogCache,
   fetchSupabaseCatalogComponents,
+  getCatalogComponents,
   loadCatalogComponents,
   type SupabaseCatalogClient,
 } from "@/lib/components";
+import { createSupabaseClient } from "@/lib/supabase";
 import type { Database } from "@/lib/types/database";
+
+// Only the no-options cache tests reach the default client; every other test
+// passes its own client.
+vi.mock("@/lib/supabase", () => ({ createSupabaseClient: vi.fn() }));
 
 type KeyboardComponentRow =
   Database["public"]["Tables"]["keyboard_components"]["Row"];
@@ -96,6 +104,83 @@ describe("Supabase catalog source", () => {
     expect(result.fallbackReason).toBe("supabase_error");
     expect(result.error).toContain("permission denied");
     expect(result.components).toHaveLength(keyboardComponents.length);
+  });
+});
+
+describe("catalogue cache (v2 WS1)", () => {
+  const rows = () => supabaseKeyboardComponentSeed.map(toKeyboardComponentRow);
+
+  beforeEach(() => {
+    clearCatalogCache();
+    vi.useFakeTimers();
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", realLookingSupabaseEnv.NEXT_PUBLIC_SUPABASE_URL);
+    vi.stubEnv(
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      realLookingSupabaseEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    );
+  });
+
+  afterEach(() => {
+    clearCatalogCache();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.mocked(createSupabaseClient).mockReset();
+  });
+
+  function useClient(result: Parameters<typeof createMockSupabaseClient>[0]) {
+    const mock = createMockSupabaseClient(result);
+    vi.mocked(createSupabaseClient).mockReturnValue(
+      mock.client as unknown as ReturnType<typeof createSupabaseClient>,
+    );
+    return mock;
+  }
+
+  it("a successful Supabase load is reused until the TTL runs out", async () => {
+    const { from } = useClient({ data: rows(), error: null });
+
+    await getCatalogComponents();
+    await getCatalogComponents();
+    expect(from).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(CATALOG_CACHE_TTL_MS + 1);
+    await getCatalogComponents();
+    expect(from).toHaveBeenCalledTimes(2);
+  });
+
+  it("requests that arrive together share one load", async () => {
+    const { from } = useClient({ data: rows(), error: null });
+
+    await Promise.all([getCatalogComponents(), getCatalogComponents()]);
+
+    expect(from).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed load is not cached, so the next request tries the database again", async () => {
+    const { from } = useClient({ data: null, error: { message: "project paused" } });
+
+    expect(await getCatalogComponents()).toHaveLength(keyboardComponents.length);
+    await getCatalogComponents();
+
+    expect(from).toHaveBeenCalledTimes(2);
+  });
+
+  it("calls with explicit options and the health loader always load fresh", async () => {
+    const { client, from } = useClient({ data: rows(), error: null });
+
+    await getCatalogComponents();
+    await getCatalogComponents({ env: realLookingSupabaseEnv, supabaseClient: client });
+    await loadCatalogComponents();
+
+    expect(from).toHaveBeenCalledTimes(3);
+  });
+
+  it("callers get their own array, so mutating it cannot corrupt the cache", async () => {
+    useClient({ data: rows(), error: null });
+
+    const first = await getCatalogComponents();
+    first.length = 0;
+
+    expect(await getCatalogComponents()).toHaveLength(keyboardComponents.length);
   });
 });
 
