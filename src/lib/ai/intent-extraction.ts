@@ -6,6 +6,7 @@ import { createOpenAIClient } from "@/lib/openai";
 import { componentColourSchema } from "@/lib/types";
 import type { ComponentColour, CurrencyCode } from "@/lib/types";
 
+import { normalizeMessyWording } from "./normalize";
 import {
   defaultIntentPromptVariant,
   intentPromptVariants,
@@ -73,7 +74,12 @@ export async function extractKeyboardIntent(
   input: UserIntentRequest,
   options: ExtractKeyboardIntentOptions = {},
 ): Promise<IntentExtractionResult> {
-  const request = userIntentRequestSchema.parse(input);
+  const parsed = userIntentRequestSchema.parse(input);
+  // v2 WS1: both paths read the cleaned wording ("rm2xx", "3 hundred", "lah").
+  const request = {
+    ...parsed,
+    message: normalizeMessyWording(parsed.message) || parsed.message,
+  };
   const config = readOptionalOpenAIConfig();
   const apiKey = options.apiKey ?? config.OPENAI_API_KEY;
   const model = options.model ?? config.OPENAI_MODEL;
