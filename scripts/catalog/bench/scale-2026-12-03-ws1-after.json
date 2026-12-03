@@ -1,0 +1,75 @@
+{
+  "meta": {
+    "benchmark": "catalog bench-scale",
+    "at": "2026-12-03T02:09:14.738Z",
+    "node": "v22.19.0",
+    "platform": "win32/x64",
+    "workload": "scripts/bench-recommendations.ts prompts, 20 warm-up + 200 timed calls, deterministic mode, no network"
+  },
+  "results": [
+    {
+      "catalogMode": "frozen",
+      "parts": 60,
+      "partsByCategory": {
+        "case": 7,
+        "pcb": 8,
+        "plate": 19,
+        "stabilizer": 11,
+        "switch": 10,
+        "keycap": 5
+      },
+      "rawCombinations": 585200,
+      "latencyMs": {
+        "n": 200,
+        "median": 194.055,
+        "p95": 485.8248,
+        "max": 514.1372,
+        "mean": 233.911888
+      },
+      "buildsReturnedPerPrompt": [
+        0,
+        3,
+        3,
+        0,
+        3,
+        3,
+        3,
+        3
+      ],
+      "buildsChecked": 18,
+      "allBuildsValid": true
+    },
+    {
+      "catalogMode": "full",
+      "parts": 106,
+      "partsByCategory": {
+        "case": 9,
+        "pcb": 10,
+        "plate": 21,
+        "stabilizer": 11,
+        "switch": 39,
+        "keycap": 16
+      },
+      "rawCombinations": 12972960,
+      "latencyMs": {
+        "n": 200,
+        "median": 693.5418,
+        "p95": 766.2209,
+        "max": 888.6301,
+        "mean": 492.56257049999994
+      },
+      "buildsReturnedPerPrompt": [
+        0,
+        3,
+        3,
+        0,
+        3,
+        3,
+        3,
+        3
+      ],
+      "buildsChecked": 18,
+      "allBuildsValid": true
+    }
+  ]
+}
