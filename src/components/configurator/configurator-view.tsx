@@ -241,6 +241,7 @@ export function ConfiguratorView({
       <FloatingKeybot
         catalogById={state.catalogById}
         manualSelection={state.manualSelection}
+        onAction={(action) => state.applyMegResult(action.result)}
         openSignal={keybotOpenSignal}
         result={result}
         selectedRecommendation={selectedRecommendation}

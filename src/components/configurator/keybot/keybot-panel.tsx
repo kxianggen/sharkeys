@@ -24,13 +24,16 @@ import type {
 } from "@/components/configurator/types";
 import { track } from "@/lib/analytics";
 import { isRateLimited, RATE_LIMIT_MESSAGE } from "@/lib/api/rate-limit";
-import type { KeybotApiResponse } from "@/lib/keybot/schemas";
+import type { KeybotAction, KeybotApiResponse } from "@/lib/keybot/schemas";
 import type { KeyboardComponent } from "@/lib/types";
 
 export type KeybotPanelProps = {
   catalogById: Map<string, KeyboardComponent>;
   floating?: boolean;
   manualSelection: ManualSelection;
+  // v2 WS1: set only where the page can apply Meg's "show_builds" action
+  // (the configurator). Without it, Meg is told she cannot change builds.
+  onAction?: (action: KeybotAction) => void;
   onClose?: () => void;
   result: RecommendationResult | null;
   selectedRecommendation: RecommendationBuild | null;
@@ -40,6 +43,7 @@ export function KeybotPanel({
   catalogById,
   floating = false,
   manualSelection,
+  onAction,
   onClose,
   result,
   selectedRecommendation,
@@ -122,6 +126,7 @@ export function KeybotPanel({
             manualSelection,
             result,
             selectedRecommendation,
+            canShowBuilds: Boolean(onAction),
           }),
         }),
       });
@@ -159,6 +164,10 @@ export function KeybotPanel({
           source: body.data.source,
         },
       ]);
+
+      if (body.data.action && onAction) {
+        onAction(body.data.action);
+      }
     } catch (caughtError) {
       const message =
         caughtError instanceof Error

@@ -142,11 +142,13 @@ export function createKeybotMessageId(prefix: "assistant" | "user") {
 }
 
 export function buildKeybotRequestContext({
+  canShowBuilds = false,
   history,
   manualSelection,
   result,
   selectedRecommendation,
 }: {
+  canShowBuilds?: boolean;
   history: KeybotChatMessage[];
   manualSelection: ManualSelection;
   result: RecommendationResult | null;
@@ -166,5 +168,12 @@ export function buildKeybotRequestContext({
       .map((recommendation) => recommendation.id)
       .slice(0, 6),
     selectedComponentIds,
+    // v2 WS1: the builds on screen, by position, so Meg can see them.
+    currentBuilds: result?.recommendations.slice(0, 6).map((recommendation) => ({
+      id: recommendation.id,
+      componentIds: recommendation.componentIds,
+      selected: recommendation.id === selectedRecommendation?.id,
+    })),
+    canShowBuilds,
   };
 }

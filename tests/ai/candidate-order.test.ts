@@ -106,7 +106,9 @@ describe.each([
       ).toEqual(seedCandidates);
       expect(await buildIds(testCase, order.parts), order.name).toEqual(seedBuilds);
     }
-  });
+    // Several full assemblies per case: ~2.4 s alone for "silent office" on
+    // the full catalogue, over the 5 s default when the whole suite runs.
+  }, 20_000);
 
   it("65% under RM350 still finds builds within budget in reversed order", async () => {
     const found = await prices(cases[0]!, [...catalog].reverse());

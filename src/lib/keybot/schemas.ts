@@ -31,6 +31,8 @@ export const keybotContextSchema = z
           .object({
             id: z.string().min(1).max(120),
             componentIds: recommendationComponentIdsSchema,
+            // The build the user has selected in the carousel.
+            selected: z.boolean().optional(),
           })
           .strict(),
       )
