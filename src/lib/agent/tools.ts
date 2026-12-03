@@ -46,6 +46,9 @@ export type LedgerBuild = {
 export type ToolCallRecord = {
   name: string;
   ok: boolean;
+  // search_builds only: how many builds came back, and the blocker if none.
+  builds?: number;
+  blocker?: string;
 };
 
 export type AgentLedger = {
@@ -243,9 +246,14 @@ export async function runAgentTool(
     output = { error: error instanceof Error ? error.message : "Tool arguments were not valid." };
   }
 
+  const record = output as { error?: unknown; builds?: unknown[]; blocker?: { kind?: string } };
+
   context.ledger.calls.push({
     name,
     ok: !(typeof output === "object" && output !== null && "error" in output),
+    ...(name === "search_builds" && Array.isArray(record?.builds)
+      ? { builds: record.builds.length, ...(record.blocker?.kind ? { blocker: record.blocker.kind } : {}) }
+      : {}),
   });
 
   return output;

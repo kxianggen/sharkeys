@@ -9,7 +9,7 @@ import type { KeyboardComponent } from "@/lib/types";
 
 import type { AgentDraft } from "./guard";
 import type { ScreenBuild } from "./prompt";
-import type { AgentLedger } from "./tools";
+import type { AgentLedger, ToolCallRecord } from "./tools";
 
 /**
  * KeybotAgentState (v2 WS1 stage b).
@@ -45,7 +45,7 @@ export type AgentSession = {
 export type KeybotTrace = {
   route: KeybotRoute;
   classification: KeybotClassification;
-  toolCalls: { name: string; ok: boolean }[];
+  toolCalls: ToolCallRecord[];
   toolRounds: number;
   modelCalls: number;
   breaches: string[];
