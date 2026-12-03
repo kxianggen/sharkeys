@@ -76,7 +76,11 @@ async function main() {
       screens.set(row.id, null);
       continue;
     }
-    const extraction = await extractKeyboardIntent({ message: row.context }, { apiKey: "" });
+    const keyword = await extractKeyboardIntent({ message: row.context }, { apiKey: "" });
+    // The summary describes a build ("about RM530"); it is not a budget
+    // ceiling. Kept as a ceiling, it emptied most screens once named parts
+    // became hard requirements (first DEV run, 3 Dec).
+    const extraction = { ...keyword, intent: { ...keyword.intent, budget: null } };
     const result = await generateRecommendationsFromMessage(
       { message: row.context },
       { catalogComponents: catalog, extraction },
