@@ -1,10 +1,12 @@
 /**
  * Token prices for cost estimates (USD per 1M tokens).
  * gpt-4.1-mini list price: $0.40 input, $0.10 cached input, $1.60 output.
+ * gpt-4.1-nano list price: $0.10 input, $0.025 cached input, $0.40 output.
  * Check https://openai.com/api/pricing before trusting these for a big run.
  */
 export const PRICES_PER_MTOK = {
   "gpt-4.1-mini": { input: 0.4, cachedInput: 0.1, output: 1.6 },
+  "gpt-4.1-nano": { input: 0.1, cachedInput: 0.025, output: 0.4 },
 } as const;
 
 export type PricedModel = keyof typeof PRICES_PER_MTOK;

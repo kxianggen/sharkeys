@@ -10,7 +10,8 @@ import type { KeybotAgentStateType } from "../state";
 import { createLedger } from "../tools";
 
 // One deadline for the whole agent turn (all model calls and tools).
-export const AGENT_DEADLINE_MS = 7_000;
+// HQ, 4 Dec 2026: raised from 7 s (DEV run 3: 6 of 12 rows hit 7 s).
+export const AGENT_DEADLINE_MS = 12_000;
 
 // Messages the keyword router answers instantly, with no AI call.
 const instantClassifications = new Set(["small_talk", "capability_help"]);
