@@ -25,6 +25,8 @@ type Step =
 type CapturedCall = {
   model?: string;
   tool_choice?: string;
+  max_output_tokens?: number;
+  text?: unknown;
   tools?: Array<{ name: string }>;
   input: Array<{ role?: string; type?: string; content?: unknown; output?: string }>;
 };
@@ -247,6 +249,39 @@ describe("Meg agent: tool loop", () => {
     expect(result.answer).toBe("No, that PCB does not fit that case.");
     expect(result.trace.breaches).toEqual([]);
   });
+
+  it("check_compatibility accepts part names as well as ids", async () => {
+    const { calls } = await run(withScreen("put the Hall-Effect magnetic PCB in this GMK61 case"), [
+      { tools: [{ name: "check_compatibility", args: { case: "GMK61 case", pcb: "Hall-Effect magnetic PCB", plate: null, switch: null, keycap: null, stabilizer: null } }] },
+      answer("No, that PCB does not fit that case."),
+    ]);
+
+    const verdict = JSON.parse(calls[1].input.find((item) => item.type === "function_call_output")!.output!);
+    expect(verdict.error).toBeUndefined();
+    const nameOf = (id: string) => keyboardComponents.find((component) => component.id === id)!.name;
+    expect(verdict.checkedParts).toEqual({
+      case: nameOf("case_gmk61_60_abs"),
+      pcb: nameOf("pcb_gh60_hall_effect_magnetic"),
+    });
+    expect(verdict.fits).toBe(false);
+  });
+
+  it("check_compatibility says plainly when a named part is not ours", async () => {
+    const { calls } = await run(withScreen("does a Keychron Q1 case fit?"), [
+      { tools: [{ name: "check_compatibility", args: { case: "Keychron Q1 case", pcb: screenBuild.componentIds.pcb, plate: null, switch: null, keycap: null, stabilizer: null } }] },
+      answer("We don't have the Q1."),
+    ]);
+
+    const verdict = JSON.parse(calls[1].input.find((item) => item.type === "function_call_output")!.output!);
+    expect(verdict.error).toContain("don't have it");
+  });
+
+  it("caps Meg's reply: 600 characters and 450 output tokens per call", async () => {
+    const { calls } = await run(withScreen("what's the cheapest switch you have?"), [answer("The cheapest is on the card.")]);
+
+    expect(calls[0].max_output_tokens).toBe(450);
+    expect(JSON.stringify(calls[0].text)).toContain('"maxLength":600');
+  });
 });
 
 describe("Meg agent: the builds on screen", () => {
@@ -353,6 +388,18 @@ describe("Meg agent: failures and routes", () => {
     expect(calls).toHaveLength(0);
     expect(result.source).toBe("instant");
     expect(result.trace.route).toBe("instant");
+  });
+
+  it("answers 'what else can you do' and 'how to buy' instantly", async () => {
+    const help = await run(withScreen("lol ok what else can u do"), [answer("unused")]);
+    const buy = await run(withScreen("ok can, how to buy this"), [answer("unused")]);
+
+    expect(help.calls).toHaveLength(0);
+    expect(help.result.source).toBe("instant");
+    expect(buy.calls).toHaveLength(0);
+    expect(buy.result.source).toBe("instant");
+    expect(buy.result.answer).toContain("doesn't sell parts");
+    expect(buy.result.answer).toContain("View vendor listing");
   });
 
   it("keeps user text that looks like instructions out of the system prompt", async () => {

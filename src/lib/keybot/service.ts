@@ -83,6 +83,14 @@ export const keybotOpenAIOutputSchema = z
   })
   .strict();
 
+// Meg (the agent) answers in at most 600 characters; the build cards carry
+// the parts and prices. The legacy compose above keeps 1,400.
+export const AGENT_MAX_ANSWER_CHARS = 600;
+
+export const agentOutputSchema = keybotOpenAIOutputSchema.extend({
+  answer: z.string().min(1).max(AGENT_MAX_ANSWER_CHARS),
+});
+
 // Base grounding rules for Meg's OpenAI-composed reply. OpenAI may reformat the
 // deterministic facts but never authors product/price/compatibility claims.
 const baseKeybotSystemRules = [
@@ -501,11 +509,34 @@ function isSmallTalkMessage(text: string) {
   );
 }
 
-function isCapabilityHelpMessage(text: string) {
-  const normalized = text.replace(/[!?.,]/g, " ").replace(/\s+/g, " ").trim();
+// Leading fillers ("lol ok", "ok can,", "so") and trailing particles
+// ("lah", "ah") don't change what is being asked.
+function stripChatFillers(text: string) {
+  const normalized = text.toLowerCase().replace(/[!?.,]/g, " ").replace(/\s+/g, " ").trim();
 
-  return /^(help|what can you do|what do you do|how can you help|how can you help me|what can keybot do)$/.test(
-    normalized,
+  return normalized
+    // "can" is filler in "ok can, how to buy", not in "can I order".
+    .replace(/^((lol|haha|ok|okay|okok|can(?! (i|we|you|u)\b)|so|hmm|then|alright|nice|cool)\s+)+/, "")
+    .replace(/(\s+(lah|la|leh|lor|ah|then|ya))+$/, "")
+    .trim();
+}
+
+const buyQuestionPattern =
+  /^(how (do|can) (i|we) (buy|order|purchase)|how to (buy|order|purchase)|where (do|can) (i|we) (buy|order|get)|where to (buy|order|get)|can (i|we) (buy|order|purchase))( (this|it|these|them|one|this one|this build|the parts|the build|from you|here))*$/;
+
+function isBuyQuestion(text: string) {
+  return buyQuestionPattern.test(stripChatFillers(text));
+}
+
+function isCapabilityHelpMessage(text: string) {
+  const normalized = stripChatFillers(text);
+
+  return (
+    /^(help|what can you do|what do you do|how can you help|how can you help me|what can keybot do)$/.test(
+      normalized,
+    ) ||
+    /^what (else )?(can|do) (you|u|keybot|meg) do( for me)?$/.test(normalized) ||
+    isBuyQuestion(normalized)
   );
 }
 
@@ -671,7 +702,9 @@ function buildDeterministicAnswer(facts: Omit<KeybotFacts, "deterministicAnswer"
   }
 
   if (facts.classification === "capability_help") {
-    return buildCapabilityHelpAnswer();
+    return isBuyQuestion(facts.request.message)
+      ? buildBuyQuestionAnswer()
+      : buildCapabilityHelpAnswer();
   }
 
   if (facts.classification === "cost_reduction") {
@@ -738,6 +771,13 @@ function buildCapabilityHelpAnswer() {
   return [
     "I can explain keyboard terms, recommend builds where every part is verified compatible, explain why a build was chosen, check compatibility, and suggest cheaper directions for a selected build.",
     "Everything I say comes from the sharkeys catalog and its compatibility rules, so I won't invent products, stock, prices, vendors, or fit claims.",
+  ].join(" ");
+}
+
+function buildBuyQuestionAnswer() {
+  return [
+    "sharkeys doesn't sell parts or take orders: it helps you pick parts that fit together.",
+    'To buy, open Browse and find each part of your build; where we know a seller, the part shows a "View vendor listing" link.',
   ].join(" ");
 }
 

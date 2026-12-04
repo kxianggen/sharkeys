@@ -4,9 +4,9 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { defaultVisionModel } from "@/lib/ai";
 import { readOptionalOpenAIConfig } from "@/lib/env";
 import {
+  agentOutputSchema,
   formatOpenAIError,
   imageHonestyRules,
-  keybotOpenAIOutputSchema,
 } from "@/lib/keybot/service";
 import { createOpenAIClient } from "@/lib/openai";
 
@@ -19,6 +19,11 @@ import { readAgentOptions } from "./route";
 
 // At most this many rounds of tool calls per agent run; then it must answer.
 export const MAX_TOOL_ROUNDS = 3;
+
+// Shorter replies (DEV run 2, 4 Dec: one model call took 3.3-4.5 s, mostly
+// writing). Each call is capped at 450 output tokens (tool-call arguments
+// included); the answer itself at 600 characters (agentOutputSchema).
+export const AGENT_MAX_OUTPUT_TOKENS = 450;
 
 type ResponseItem = {
   type?: string;
@@ -125,11 +130,13 @@ export async function agentNode(
         client.responses.parse(
           {
             model,
-            max_output_tokens: options.maxOutputTokens ?? openAIConfig.OPENAI_MAX_OUTPUT_TOKENS,
+            max_output_tokens:
+              options.maxOutputTokens ??
+              Math.min(openAIConfig.OPENAI_MAX_OUTPUT_TOKENS, AGENT_MAX_OUTPUT_TOKENS),
             input: session.input as never,
             tools,
             tool_choice: mustAnswer ? "none" : "auto",
-            text: { format: zodTextFormat(keybotOpenAIOutputSchema, "keybot_answer") },
+            text: { format: zodTextFormat(agentOutputSchema, "keybot_answer") },
           },
           {
             signal: abort.signal,

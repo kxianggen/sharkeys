@@ -154,7 +154,7 @@ export function buildAgentTools(canShowBuilds: boolean) {
     zodResponsesFunction({
       name: "check_compatibility",
       description:
-        "Ask the rule engine whether parts fit together. Give part ids (from the screen or a search). The only source for any 'fits' or 'compatible' claim.",
+        "Ask the rule engine whether parts fit together. Give part ids or part names, one per slot (e.g. the screen build's case id and the PCB the user named). The only source for any 'fits' or 'compatible' claim.",
       parameters: checkCompatibilityArgs,
     }),
   ];
@@ -438,6 +438,24 @@ async function searchBuilds(
   };
 }
 
+const slotWords = new Set(["case", "pcb", "plate", "switch", "switches", "keycap", "keycaps", "stab", "stabs", "stabilizer", "stabilizers", "stabiliser", "stabilisers", "the", "this", "my"]);
+
+/** Within one slot: every typed word appears in the name, hyphens ignored. */
+function looseNameMatch(given: string, inSlot: readonly KeyboardComponent[]) {
+  const words = given
+    .toLowerCase()
+    .replace(/-/g, " ")
+    .split(/[^a-z0-9%]+/)
+    .filter((word) => word.length > 1 && !slotWords.has(word));
+
+  if (words.length === 0) return undefined;
+
+  return inSlot.find((part) => {
+    const name = `${part.brand} ${part.name}`.toLowerCase().replace(/-/g, " ");
+    return words.every((word) => name.includes(word));
+  });
+}
+
 function checkCompatibility(
   args: z.infer<typeof checkCompatibilityArgs>,
   { catalog, ledger }: ToolContext,
@@ -445,28 +463,37 @@ function checkCompatibility(
   const componentIds: Partial<Record<ComponentCategory, string>> = {};
   const unknown: string[] = [];
 
-  for (const category of componentCategories) {
-    const id = args[category];
-    if (!id) continue;
+  const checkedParts: Partial<Record<ComponentCategory, string>> = {};
 
-    const component = catalog.find((part) => part.id === id);
+  for (const category of componentCategories) {
+    const given = args[category];
+    if (!given) continue;
+
+    // An id, or a part name (DEV run 2, m119: a name made the check fail and
+    // cost a round). Names are matched within the slot's category only.
+    const inSlot = catalog.filter((part) => part.category === category);
+    const component =
+      catalog.find((part) => part.id === given) ??
+      resolvePartName(given, inSlot)[0] ??
+      looseNameMatch(given, inSlot);
     if (!component) {
-      unknown.push(id);
+      unknown.push(given);
       continue;
     }
     if (component.category !== category) {
-      return { error: `${id} is a ${component.category}, not a ${category}.` };
+      return { error: `${given} is a ${component.category}, not a ${category}.` };
     }
 
-    componentIds[category] = id;
+    componentIds[category] = component.id;
+    checkedParts[category] = component.name;
     notePart(ledger, component);
   }
 
   if (unknown.length > 0) {
-    return { error: `Not in our catalogue: ${unknown.join(", ")}. Use search_parts to find real ids.` };
+    return { error: `Not in our catalogue: ${unknown.join(", ")}. Say we don't have it, or use search_parts for the closest part.` };
   }
   if (Object.keys(componentIds).length < 2) {
-    return { error: "Give at least two part ids to check." };
+    return { error: "Give at least two parts to check." };
   }
 
   const verdict = validateBuildSelectionFromIds({ componentIds }, catalog);
@@ -477,6 +504,7 @@ function checkCompatibility(
   const issues = verdict.issues.filter((issue) => !issue.code.startsWith("missing_"));
 
   return {
+    checkedParts,
     fits: issues.every((issue) => issue.severity !== "error"),
     problems: issues.filter((issue) => issue.severity === "error").map((issue) => issue.message),
     warnings: issues.filter((issue) => issue.severity === "warning").map((issue) => issue.message),
