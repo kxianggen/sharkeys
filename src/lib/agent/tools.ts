@@ -444,20 +444,35 @@ async function searchBuilds(
 
 const slotWords = new Set(["case", "pcb", "plate", "switch", "switches", "keycap", "keycaps", "stab", "stabs", "stabilizer", "stabilizers", "stabiliser", "stabilisers", "the", "this", "my"]);
 
-/** Within one slot: every typed word appears in the name, hyphens ignored. */
+/**
+ * Within one slot: every typed word appears in the name (hyphens and
+ * underscores ignored). Failing that, the one part that matches clearly most
+ * of the words (at least 2 and 60%), e.g. a made-up id like
+ * "pcb_hall_effect_magnetic_60_percent_hotswap" (DEV 12 s run, m119).
+ * A part found the second way is reported as a guess.
+ */
 function looseNameMatch(given: string, inSlot: readonly KeyboardComponent[]) {
   const words = given
     .toLowerCase()
-    .replace(/-/g, " ")
     .split(/[^a-z0-9%]+/)
     .filter((word) => word.length > 1 && !slotWords.has(word));
 
   if (words.length === 0) return undefined;
 
-  return inSlot.find((part) => {
-    const name = `${part.brand} ${part.name}`.toLowerCase().replace(/-/g, " ");
-    return words.every((word) => name.includes(word));
-  });
+  const scored = inSlot
+    .map((part) => {
+      const name = `${part.brand} ${part.name}`.toLowerCase().replace(/[-_]/g, " ");
+      return { part, hits: words.filter((word) => name.includes(word)).length };
+    })
+    .sort((a, b) => b.hits - a.hits);
+  const [best, second] = scored;
+
+  if (!best || best.hits === 0) return undefined;
+  if (best.hits === words.length) return { part: best.part, guessed: false };
+  if (best.hits >= 2 && best.hits / words.length >= 0.6 && best.hits > (second?.hits ?? 0)) {
+    return { part: best.part, guessed: true };
+  }
+  return undefined;
 }
 
 function checkCompatibility(
@@ -468,6 +483,7 @@ function checkCompatibility(
   const unknown: string[] = [];
 
   const checkedParts: Partial<Record<ComponentCategory, string>> = {};
+  const guessed: string[] = [];
 
   for (const category of componentCategories) {
     const given = args[category];
@@ -476,10 +492,10 @@ function checkCompatibility(
     // An id, or a part name (DEV run 2, m119: a name made the check fail and
     // cost a round). Names are matched within the slot's category only.
     const inSlot = catalog.filter((part) => part.category === category);
-    const component =
-      catalog.find((part) => part.id === given) ??
-      resolvePartName(given, inSlot)[0] ??
-      looseNameMatch(given, inSlot);
+    const exact = catalog.find((part) => part.id === given) ?? resolvePartName(given, inSlot)[0];
+    const loose = exact ? undefined : looseNameMatch(given, inSlot);
+    const component = exact ?? loose?.part;
+    if (loose?.guessed) guessed.push(`"${given}" was read as ${component!.name}`);
     if (!component) {
       unknown.push(given);
       continue;
@@ -509,6 +525,7 @@ function checkCompatibility(
 
   return {
     checkedParts,
+    ...(guessed.length > 0 ? { note: `${guessed.join("; ")}. Name the parts you checked.` } : {}),
     fits: issues.every((issue) => issue.severity !== "error"),
     problems: issues.filter((issue) => issue.severity === "error").map((issue) => issue.message),
     warnings: issues.filter((issue) => issue.severity === "warning").map((issue) => issue.message),

@@ -26,6 +26,7 @@ type CapturedCall = {
   model?: string;
   tool_choice?: string;
   max_output_tokens?: number;
+  parallel_tool_calls?: boolean;
   text?: unknown;
   tools?: Array<{ name: string }>;
   input: Array<{ role?: string; type?: string; content?: unknown; output?: string }>;
@@ -264,6 +265,36 @@ describe("Meg agent: tool loop", () => {
       pcb: nameOf("pcb_gh60_hall_effect_magnetic"),
     });
     expect(verdict.fits).toBe(false);
+  });
+
+  it("check_compatibility reads a made-up id as the clearly closest part, and says so", async () => {
+    const { calls } = await run(withScreen("put the Hall-Effect magnetic PCB in this GMK61 case"), [
+      { tools: [{ name: "check_compatibility", args: { case: "case_gmk61_60_abs", pcb: "pcb_hall_effect_magnetic_60_percent_hotswap", plate: null, switch: null, keycap: null, stabilizer: null } }] },
+      answer("No, that PCB does not fit that case."),
+    ]);
+
+    const verdict = JSON.parse(calls[1].input.find((item) => item.type === "function_call_output")!.output!);
+    expect(verdict.error).toBeUndefined();
+    expect(verdict.checkedParts.pcb).toBe(keyboardComponents.find((component) => component.id === "pcb_gh60_hall_effect_magnetic")!.name);
+    expect(verdict.note).toContain("was read as");
+  });
+
+  it("allows parallel tool calls, and runs every call of one round before the next model call", async () => {
+    const { result, calls } = await run(withScreen("will these fit, and what switch is this?"), [
+      {
+        tools: [
+          { name: "check_compatibility", args: { case: screenBuild.componentIds.case, pcb: screenBuild.componentIds.pcb, plate: null, switch: null, keycap: null, stabilizer: null } },
+          { name: "search_parts", args: { query: null, category: null, ids: [screenBuild.componentIds.switch], soundProfile: null, maxPriceRM: null } },
+        ],
+      },
+      answer("Yes, they fit."),
+    ]);
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0].parallel_tool_calls).toBe(true);
+    expect(calls[1].input.filter((item) => item.type === "function_call_output")).toHaveLength(2);
+    expect(result.trace.toolRounds).toBe(1);
+    expect(result.trace.breaches).toEqual([]);
   });
 
   it("check_compatibility says plainly when a named part is not ours", async () => {

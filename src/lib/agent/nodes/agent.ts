@@ -136,6 +136,8 @@ export async function agentNode(
             input: session.input as never,
             tools,
             tool_choice: mustAnswer ? "none" : "auto",
+            // Several independent tools in one round = one model call fewer.
+            parallel_tool_calls: true,
             text: { format: zodTextFormat(agentOutputSchema, "keybot_answer") },
           },
           {
