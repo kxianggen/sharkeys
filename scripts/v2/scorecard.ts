@@ -11,8 +11,9 @@
  *     extractor (gpt via .env.local). About USD 0.05 for ~60 rows.
  *  C. Optional (--run <dir>): simulated-user results from scripts/v2/simulate.ts.
  *
- * The LLM router behind KEYBOT_LLM_CLASSIFY is NOT measured here (WS1 will);
- * routing is the production default, the regex classifier.
+ * Routing here is the regex keyword router (classifyKeybotMessage). Since
+ * WS1 stage (b) it only picks the instant path; follow-ups go to the agent,
+ * measured by scripts/v2/followup-score.ts ("follow-up handled correctly").
  *
  * A results file is never overwritten: if one exists for today and this
  * branch, a numeric suffix is added. Commit the baseline and never edit it.
@@ -191,7 +192,7 @@ async function main() {
       `| build returned when one should exist | ${shouldExist} | ${pct(ratio(found, shouldExist))}` + (llm ? " | — |" : " |"),
       `| build returned when none should exist | ${shouldNot} | ${pct(ratio(falseBuild, shouldNot))}` + (llm ? " | — |" : " |"),
       "",
-      "Routing = production default (regex `classifyKeybotMessage`). The LLM router behind `KEYBOT_LLM_CLASSIFY` exists but is off by default and is not measured here (WS1).",
+      "Routing = the regex keyword router (`classifyKeybotMessage`), the WS0 \"before\" measure. Since WS1 stage (b) follow-ups go to Meg's agent; see `scripts/v2/followup-score.ts` for \"follow-up handled correctly\".",
       "",
     );
     if (confusions.size > 0) {

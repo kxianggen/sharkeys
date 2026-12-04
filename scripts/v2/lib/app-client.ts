@@ -112,6 +112,14 @@ export function buildKeybotContext(state: AppState) {
       .map((r) => r.id)
       .slice(0, 6),
     selectedComponentIds: selected?.componentIds,
+    // simulator-5 (v2 WS1): the configurator sends the builds on screen and
+    // can apply Meg's show_builds action.
+    currentBuilds: state.result?.recommendations.slice(0, 6).map((r, index) => ({
+      id: r.id,
+      componentIds: r.componentIds,
+      selected: index === state.selectedIndex,
+    })),
+    canShowBuilds: true,
   };
 }
 
@@ -249,6 +257,29 @@ export async function sendChat(
     return { text: `[error: ${errorMessage}]`, calls: [record], returnedIds: [], buildsChanged: false };
   }
   state.chatHistory.push({ role: "assistant", content: data.answer });
+
+  // simulator-5: apply Meg's show_builds action exactly as the configurator
+  // does (useRefine.applyExternalResult): new result, card 1 selected, and the
+  // same "(via Meg)" change line under the reply.
+  const action = data.action;
+  const top = action?.result.recommendations[0] ?? null;
+
+  if (action && top) {
+    const base = state.result?.recommendations[state.selectedIndex] ?? null;
+    const changeLine = base
+      ? `${describeBuildChange(base, top)} (via Meg)`
+      : "Meg put new builds on screen.";
+
+    state.result = action.result;
+    state.selectedIndex = 0;
+    return {
+      text: `${data.answer}${partChips(data.relatedComponentIds)}\n[Build cards changed: ${changeLine}]`,
+      calls: [record],
+      returnedIds: [...new Set([...(data.relatedComponentIds ?? []), ...buildIds(action.result)])],
+      buildsChanged: true,
+    };
+  }
+
   return {
     text: data.answer + partChips(data.relatedComponentIds),
     calls: [record],

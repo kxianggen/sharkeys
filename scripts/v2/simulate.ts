@@ -66,7 +66,7 @@ import {
   type Persona,
 } from "./lib/persona";
 import { addUsage, costUSD, zeroUsage, type TokenUsage } from "./lib/pricing";
-import { SIM_VERSION } from "./lib/versions"; // frozen: simulator-3 (HQ, 27 Nov)
+import { SIM_VERSION } from "./lib/versions"; // frozen: simulator-5 (HQ, 2 Dec)
 
 loadEnvFile();
 

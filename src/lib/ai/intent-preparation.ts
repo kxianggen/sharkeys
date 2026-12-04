@@ -2,7 +2,7 @@ import {
   componentCategorySchema,
   type ComponentCategory,
 } from "@/lib/types";
-import { keyboardComponents } from "@/data";
+import { fullCatalog, keyboardComponents } from "@/data";
 import {
   searchComponents,
   type ComponentSearchCriteria,
@@ -50,20 +50,102 @@ export function prepareIntentMatches(
   components?: readonly KeyboardComponent[],
 ) {
   const criteria = mapIntentToSearchCriteria(intent);
+  // Every "first N" below (the candidate window, the rescues) must not depend
+  // on the order the caller handed the catalogue over in: Supabase returns rows
+  // in its own order, which used to hide the cheapest builds on the live site.
+  const catalog = sortCatalogCanonically(components ?? keyboardComponents);
   const candidateComponentIds = Object.fromEntries(
-    componentCategorySchema.options.map((category) => [
-      category,
-      searchCandidateIds(category, criteria, components),
-    ]),
+    componentCategorySchema.options.map((category) => {
+      const matches = searchCandidateMatches(category, criteria, catalog);
+
+      return [
+        category,
+        includeCheapestUnderBudget(
+          matches.slice(0, maxCandidatesPerCategory),
+          matches,
+          criteria,
+        ).map((component) => component.id),
+      ];
+    }),
   ) as ComponentCandidateIdsByCategory;
 
   return intentPreparationSchema.parse({
     criteria,
     candidateComponentIds: ensureStructuralPairing(
       candidateComponentIds,
-      components,
+      catalog,
     ),
   });
+}
+
+/**
+ * The canonical catalogue order: each part's position in the code catalogue
+ * (`fullCatalog`: the frozen parts, then approved imports). Parts the code
+ * catalogue does not know (rows that exist only in the database) go last, by
+ * id. Same parts in, same order out, whatever order they arrived in. Using the
+ * code catalogue's position (rather than price or id) keeps every result the
+ * seed order gave before, which is what the tests and the eval were built on.
+ */
+const canonicalRankById = new Map(
+  fullCatalog.map((component, index) => [component.id, index]),
+);
+
+export function sortCatalogCanonically(
+  components: readonly KeyboardComponent[],
+): KeyboardComponent[] {
+  return [...components].sort((left, right) => {
+    const leftRank = canonicalRankById.get(left.id);
+    const rightRank = canonicalRankById.get(right.id);
+
+    if (leftRank !== undefined && rightRank !== undefined) {
+      return leftRank - rightRank;
+    }
+
+    if (leftRank !== undefined) return -1;
+    if (rightRank !== undefined) return 1;
+
+    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+  });
+}
+
+const budgetRescueLimit = 2;
+
+/**
+ * Budget rescue: when the request has a budget, the cheapest matching parts of
+ * each type must be in the candidate window, or a build under budget can be
+ * impossible to assemble even though the catalogue has one (WS0 finding #1).
+ * Mirrors the structural rescues below: rescued parts go first, the window keeps
+ * its size, and it is a strict no-op without a budget or when the cheapest
+ * parts are already in the window.
+ */
+function includeCheapestUnderBudget(
+  window: readonly KeyboardComponent[],
+  matches: readonly KeyboardComponent[],
+  criteria: IntentMatchingCriteria,
+): KeyboardComponent[] {
+  if (criteria.maxPrice === undefined) {
+    return [...window];
+  }
+
+  const cheapest = matches
+    .filter(
+      (component) =>
+        component.price !== undefined &&
+        (!criteria.currency || component.priceCurrency === criteria.currency),
+    )
+    .sort(
+      (left, right) =>
+        (left.price ?? 0) - (right.price ?? 0) ||
+        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+    )
+    .slice(0, budgetRescueLimit);
+  const missing = cheapest.filter((component) => !window.includes(component));
+
+  if (missing.length === 0) {
+    return [...window];
+  }
+
+  return [...missing, ...window].slice(0, maxCandidatesPerCategory);
 }
 
 /**
@@ -301,7 +383,33 @@ const soundFilteredCategories: ReadonlySet<ComponentCategory> = new Set([
   "switch",
 ]);
 
-function searchCandidateIds(
+/**
+ * A part with no recorded sound profile passes a sound filter (the catalogue
+ * search treats "unknown" as "might match"). That is a fine fallback, but when
+ * parts with the EXACT requested profile exist, unknowns must not take window
+ * slots from them: on the full catalogue, four of the six "creamy" switch slots
+ * were imported switches with no sound profile at all (eval rr-002). If nothing
+ * has the exact profile, the list is kept as it was, so the window never empties.
+ */
+function preferRecordedSound(
+  matches: KeyboardComponent[],
+  soundProfile: IntentMatchingCriteria["soundProfile"],
+): KeyboardComponent[] {
+  if (!soundProfile) {
+    return matches;
+  }
+
+  const hasExactMatch = matches.some(
+    (component) => component.soundProfile === soundProfile,
+  );
+
+  return hasExactMatch
+    ? matches.filter((component) => component.soundProfile != null)
+    : matches;
+}
+
+/** Every match of the chosen search tier, in catalogue order (uncapped). */
+function searchCandidateMatches(
   category: ComponentCategory,
   criteria: IntentMatchingCriteria,
   components?: readonly KeyboardComponent[],
@@ -320,8 +428,11 @@ function searchCandidateIds(
     currency: criteria.currency,
   };
 
-  const strictMatches = searchComponents(categoryCriteria, components);
-  const relaxedMatches = searchComponents({
+  const strictMatches = preferRecordedSound(
+    searchComponents(categoryCriteria, components),
+    soundProfile,
+  );
+  const relaxedMatches = preferRecordedSound(searchComponents({
     category,
     layout: criteria.layout,
     switchTechnology: criteria.switchTechnology,
@@ -329,7 +440,7 @@ function searchCandidateIds(
     beginnerFriendly: criteria.beginnerFriendly,
     maxPrice: criteria.maxPrice,
     currency: criteria.currency,
-  }, components);
+  }, components), soundProfile);
   const coreMatches = searchComponents({
     category,
     layout: criteria.layout,
@@ -342,9 +453,7 @@ function searchCandidateIds(
       ? relaxedMatches
       : coreMatches;
 
-  return excludeIncompleteKitStructures(matches, category, components)
-    .slice(0, maxCandidatesPerCategory)
-    .map((component) => component.id);
+  return excludeIncompleteKitStructures(matches, category, components);
 }
 
 // Defense-in-depth: a kit-locked case or plate can only ever validate if its
@@ -413,8 +522,13 @@ export async function prepareIntentMatchesAsync(
 
   // Drop low-confidence results before merging — sub-threshold matches are
   // off-profile noise (e.g. clicky switches ranking in a "buttery smooth" query).
+  // Only parts still in the (possibly constrained) catalogue: the vector
+  // store knows every part, including ones a hard constraint ruled out.
+  const allowedIds = new Set(
+    (components ?? keyboardComponents).map((component) => component.id),
+  );
   const aboveThreshold = semanticResults.filter(
-    (r) => r.similarity >= semanticSimilarityThreshold,
+    (r) => r.similarity >= semanticSimilarityThreshold && allowedIds.has(r.id),
   );
 
   if (aboveThreshold.length === 0) return base;
@@ -434,7 +548,7 @@ export async function prepareIntentMatchesAsync(
         ...base.candidateComponentIds,
         switch: merged,
       },
-      components,
+      sortCatalogCanonically(components ?? keyboardComponents),
     ),
   });
 }

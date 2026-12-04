@@ -11,6 +11,7 @@ import {
 export function FloatingKeybot({
   catalogById,
   manualSelection,
+  onAction,
   openSignal = 0,
   result,
   selectedRecommendation,
@@ -52,6 +53,7 @@ export function FloatingKeybot({
       catalogById={catalogById}
       floating
       manualSelection={manualSelection}
+      onAction={onAction}
       onClose={() => setIsOpen(false)}
       result={result}
       selectedRecommendation={selectedRecommendation}

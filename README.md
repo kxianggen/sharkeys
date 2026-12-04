@@ -106,6 +106,8 @@ Then open http://localhost:3000.
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Live catalog and user accounts | No |
 | `SUPABASE_SERVICE_ROLE_KEY` | Seeding the database (server only) | No |
 
+With the live database, each server instance keeps the catalog in memory for 10 minutes, so newly imported parts can take up to 10 minutes to appear. If the database is unreachable, the app falls back to the local catalog and tries the database again on the next request.
+
 ```bash
 npm run dev          # start the development server
 npm run test         # unit and component tests

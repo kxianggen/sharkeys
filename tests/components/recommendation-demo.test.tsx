@@ -264,6 +264,12 @@ function getKeybotRequestBodies() {
             role: "assistant" | "user";
           }>;
           selectedComponentIds?: Record<string, string>;
+          currentBuilds?: Array<{
+            id: string;
+            componentIds: Record<string, string>;
+            selected?: boolean;
+          }>;
+          canShowBuilds?: boolean;
         };
         message: string;
       };
@@ -1017,6 +1023,44 @@ describe("RecommendationDemo", () => {
     fireEvent.click(screen.getByRole("button", { name: /Validate manual build/i }));
 
     expect(await screen.findByText("Compatible build")).toBeInTheDocument();
+  });
+
+  it("applies builds Meg puts on screen and sends her the builds on screen (v2 WS1)", async () => {
+    const megBuild = tklRecommendationResult.recommendations[0];
+    expect(megBuild).toBeDefined();
+
+    mockFetch([recommendationResult], {
+      keybotResponse: {
+        answer: "Here are TKL builds instead.",
+        source: "openai",
+        usedCatalogContext: true,
+        usedRecommendationEngine: true,
+        relatedComponentIds: [megBuild.componentIds.case],
+        clarificationQuestion: null,
+        action: { type: "show_builds", result: tklRecommendationResult, note: "TKL builds" },
+      },
+    });
+    render(<RecommendationDemo mode="configurator" />);
+
+    submitConfiguratorPrompt("creamy 65% keyboard under RM500");
+    expect(await screen.findByText(/Start from a build/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Open Meg assistant/i }));
+    const panel = getLastKeybotPanel();
+    fireEvent.change(within(panel).getByLabelText("Meg question"), {
+      target: { value: "can I see a TKL instead?" },
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: /Send Meg question/i }));
+
+    expect(await screen.findByText(/\(via Meg\)/)).toBeInTheDocument();
+    expect(screen.getAllByText(megBuild.components.case.name).length).toBeGreaterThan(0);
+
+    const context = getLastKeybotRequestBody().context;
+    expect(context?.canShowBuilds).toBe(true);
+    expect(context?.currentBuilds?.map((build) => build.id)).toEqual(
+      recommendationResult.recommendations.map((build) => build.id),
+    );
+    expect(context?.currentBuilds?.[0]?.selected).toBe(true);
   });
 
   it("does not show a fake selected preview for no-build responses", async () => {

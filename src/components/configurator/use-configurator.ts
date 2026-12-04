@@ -367,6 +367,9 @@ export function useConfigurator({
     clone: cloneState.clone,
     refine: refine.controls,
     refineVersion: refine.refineVersion,
+    // v2 WS1: apply builds Meg put on screen from chat.
+    applyMegResult: (nextResult: RecommendationResult) =>
+      refine.applyExternalResult(selectedRecommendation, nextResult),
     isSubmitDisabled,
     isSubmitting,
     message,

@@ -96,6 +96,29 @@ export function useRefine({
     }
   }
 
+  // v2 WS1: Meg changed the builds from chat (a "show_builds" action). Same
+  // effect as a chip: new result, a note on what changed, carousel to card 1.
+  // Every build in `nextResult` was validated by the rule engine server-side.
+  function applyExternalResult(
+    previous: RecommendationBuild | null,
+    nextResult: RecommendationResult,
+  ) {
+    const top = nextResult.recommendations[0] ?? null;
+
+    if (!top) {
+      return;
+    }
+
+    track("refine_clicked", { chip: "meg" });
+    setNote(
+      previous
+        ? `${describeBuildChange(previous, top)} (via Meg)`
+        : "Meg put new builds on screen.",
+    );
+    showResult(nextResult);
+    setRefineVersion((current) => current + 1);
+  }
+
   const controls: RefineControls = {
     isAvailable: (chip, build) => editedIntent(chip, build) !== null,
     isBusy: isSubmitting || pendingChip !== null,
@@ -105,6 +128,7 @@ export function useRefine({
   };
 
   return {
+    applyExternalResult,
     clearRefineNote: () => setNote(null),
     controls,
     refineVersion,

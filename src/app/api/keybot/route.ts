@@ -25,7 +25,9 @@ export async function POST(request: Request) {
 
   try {
     const parsedRequest = keybotRequestSchema.parse(payload);
-    const result = await invokeKeybotAgent(parsedRequest);
+    // The trace (tool calls, tokens) is for scripts and logs, not the browser.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { trace, ...result } = await invokeKeybotAgent(parsedRequest);
 
     return jsonOk(keybotApiResponseSchema, {
       success: true,

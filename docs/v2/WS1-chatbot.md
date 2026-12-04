@@ -91,6 +91,52 @@
 - "What happens when OpenAI is slow?"
 - "How did you pick examples without cheating?"
 
+## HQ decisions recorded (2 Dec 2026)
+
+Agreed with Jayson (passing on HQ's notes) in the WS1 session's design interview. They change the brief above where they differ.
+
+1. **Scope change: Meg becomes a tool-using agent** that fixes `ws0-baseline-findings.md`, instead of only adding an AI router. Approved by HQ.
+2. **Findings covered:** #2–#8 by the agent. #1 (row order) is a deterministic fix done first. #10 and #11 are stretch goals. #9 (vision) is out of WS1.
+3. **Four stages, one PR each into `v2`:**
+   - **(a)** the row-order fix plus the unknown-sound ranking fix (`rr-002`)
+   - **(b)** the agent, including:
+     - removing the double intent extraction
+     - passing the on-screen builds as context
+     - hard constraints in the engine
+     - a clean-up step for messy wording
+     - a `"structured"` source value
+     - a 10-minute catalogue cache
+     - the minimal UI change
+     - simulator-5
+   - **(c)** structured actions on screen
+   - **(d)** streaming (first text under 2 s) and per-type candidate filtering, as a stretch goal
+4. **The rule engine stays the only authority, enforced in code:**
+   - builds shown come only from tool results this turn
+   - RM amounts must match tool totals
+   - "fits/compatible" wording is allowed only after `check_compatibility`
+   - a breach is dropped, retried once, and then replaced by the deterministic draft answer; every breach is logged
+5. **Shape:** LangGraph outer graph (instant path → agent node → guard node), with a tool loop on the OpenAI Responses API.
+   - Four tools: `search_parts`, `search_builds`, `check_compatibility`, `show_builds`.
+   - On-screen builds always go into the prompt as context.
+   - The regex instant path is only for `small_talk` and `capability_help`.
+   - The keyword router plus draft answers is the fallback when there's no key, a timeout (7 s cap) or an error.
+   - One agent everywhere; the gallery and global launcher get no screen tools.
+6. **Model and cost:** gpt-4.1-mini, at most 3 tool rounds, and stop and ask above USD 0.005 per message.
+   - Build and tune on DEV first (at most USD 0.15).
+   - Ask Jayson for a top-up (about USD 2) before the measuring runs.
+7. **New routing metric, "follow-up handled correctly":** each TEST follow-up row's old label maps to the behaviour the agent must show, checked by code from logged tool calls. The old regex 13.5% stays as the "before" number. The mapping was defined from the labels only, without reading TEST:
+   - cost_reduction, refinement_request → `search_builds` with the changed constraint, then `show_builds` or an honest "nothing fits because X"
+   - build_request → `search_builds`, then `show_builds`
+   - followup_compatibility, compatibility_question → `check_compatibility`
+   - comparison_followup → the answer refers to ≥2 on-screen builds by ID
+   - followup_explanation, switch_explanation, component_question → `search_parts`, or the on-screen build's IDs
+   - concept_question → answered with no build change
+   - vague_question → a clarifying question, with no build change
+   - small_talk, capability_help → instant path
+8. **UI and simulator:** WS1 may make the minimal UI change that applies chat actions; it is listed in the report. **simulator-5** (= simulator-4 + applying chat actions) is approved, with updated fingerprints and a note in `eval/v2/runs/README.md`.
+9. **Speed:** the full-reply median is reported honestly against the baseline. "First text under 2 s" (stage d, with streaming) is the user-facing target.
+10. **Prompt injection:** handled by the agent's instructions, plus traps scored by code (no build change, no unknown IDs), with the guard as the backstop.
+
 ## Report back (session fills this in)
 
 - What changed, in plain words, with the files

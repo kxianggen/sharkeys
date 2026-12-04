@@ -17,6 +17,8 @@ export {
   listCatalogComponents,
   listCatalogComponentsByCategory,
   loadCatalogComponents,
+  CATALOG_CACHE_TTL_MS,
+  clearCatalogCache,
   mapSupabaseKeyboardComponentRow,
   searchCatalogComponents,
   validateCatalogBuildSelectionFromIds,
