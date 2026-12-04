@@ -79,6 +79,8 @@ const nullBuildArgs = {
   excludeParts: null,
   kitId: null,
   ranking: null,
+  show: null,
+  note: null,
 };
 
 let screenBuild: ValidatedRecommendationBuild;
@@ -151,6 +153,43 @@ describe("Meg agent: tool loop", () => {
     expect(calls).toHaveLength(3);
     // Tool results are sent back to the model as function_call_output items.
     expect(calls[1].input.some((item) => item.type === "function_call_output")).toBe(true);
+  });
+
+  it("search_builds with show: true searches and shows in one step (two model calls)", async () => {
+    const { result, calls } = await run(withScreen("cheaper please"), [
+      { tools: [{ name: "search_builds", args: { ...nullBuildArgs, layout: "65", budgetMaxRM: 400, ranking: "cheaper", show: true, note: "Cheaper 65% builds" } }] },
+      answer("I've put cheaper 65% builds on your screen."),
+    ]);
+
+    expect(calls).toHaveLength(2);
+    expect(result.action?.note).toBe("Cheaper 65% builds");
+    expect(result.action!.result.recommendations.length).toBeGreaterThan(0);
+    expect(result.trace.breaches).toEqual([]);
+  });
+
+  it("show: true does nothing where the page cannot show builds", async () => {
+    const { result } = await run(withScreen("cheaper please", false), [
+      { tools: [{ name: "search_builds", args: { ...nullBuildArgs, layout: "65", budgetMaxRM: 400, show: true, note: "Cheaper" } }] },
+      answer("These 65% builds are cheaper."),
+    ]);
+
+    expect(result.action).toBeUndefined();
+  });
+
+  it("keeps builds already shown when time runs out, with fixed wording", async () => {
+    const { result } = await run(
+      withScreen("cheaper please"),
+      [
+        { tools: [{ name: "search_builds", args: { ...nullBuildArgs, layout: "65", budgetMaxRM: 400, show: true, note: "Cheaper" } }] },
+        { never: true },
+      ],
+      { deadlineMs: 300 },
+    );
+
+    expect(result.source).toBe("fallback_error");
+    expect(result.action?.result.recommendations.length).toBeGreaterThan(0);
+    expect(result.answer).toContain("new builds on your screen");
+    expect(result.trace.fallback).toBe("error");
   });
 
   it("caps tool rounds at 3, then forces an answer", async () => {

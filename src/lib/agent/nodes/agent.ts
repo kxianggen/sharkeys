@@ -14,6 +14,7 @@ import type { AgentDraft } from "../guard";
 import { buildAgentPayload, composeAgentSystemPrompt } from "../prompt";
 import type { AgentSession, KeybotAgentStateType } from "../state";
 import { buildAgentTools, runAgentTool } from "../tools";
+import { buildAgentResponse } from "./guard";
 import { readAgentOptions } from "./route";
 
 // At most this many rounds of tool calls per agent run; then it must answer.
@@ -175,11 +176,28 @@ export async function agentNode(
       }
     }
   } catch (error) {
-    return {
-      fallback: {
-        kind: "error",
-        error: error instanceof AgentDeadlineError ? error.message : formatOpenAIError(error),
-      },
-    };
+    const message = error instanceof AgentDeadlineError ? error.message : formatOpenAIError(error);
+
+    // Builds were already found and shown (validated by the engine), but Meg
+    // ran out of time before writing her reply (DEV run 1, m080). Keep the
+    // builds and say so with fixed wording: no model text, nothing to guard.
+    if (session.ledger.shown) {
+      return {
+        fallback: { kind: "error", error: message },
+        response: buildAgentResponse(
+          session,
+          {
+            answer: "I've put new builds on your screen. Have a look at the cards, and ask me about any part.",
+            relatedComponentIds: [],
+            clarificationQuestion: null,
+          },
+          undefined,
+          "fallback_error",
+          message,
+        ),
+      };
+    }
+
+    return { fallback: { kind: "error", error: message } };
   }
 }

@@ -112,6 +112,15 @@ const searchBuildsArgs = z.object({
   excludeParts: z.array(z.string()).nullable().describe("Part names or ids no build may use."),
   kitId: z.string().nullable().describe("Keep the same kit as a build on screen (its case's kit id)."),
   ranking: z.enum(["default", "cheaper", "premium"]).nullable(),
+  // Search-and-show in one step (DEV run 1: three model calls ran past 7 s).
+  show: z
+    .boolean()
+    .nullable()
+    .describe("True to put the builds found on the user's screen right away (only where canShowBuilds)."),
+  note: z
+    .string()
+    .nullable()
+    .describe("With show: one short line saying what changed, e.g. 'Cheaper builds under RM300'."),
 });
 
 const checkCompatibilityArgs = z.object({
@@ -139,7 +148,7 @@ export function buildAgentTools(canShowBuilds: boolean) {
     zodResponsesFunction({
       name: "search_builds",
       description:
-        "Find complete builds with the recommendation engine. Every build returned is validated by the rule engine. If none fit, returns the requirement that blocks it and the closest build over budget.",
+        "Find complete builds with the recommendation engine. Every build returned is validated by the rule engine. If none fit, returns the requirement that blocks it and the closest build over budget. With show: true (where canShowBuilds), the builds found replace the ones on screen.",
       parameters: searchBuildsArgs,
     }),
     zodResponsesFunction({
@@ -319,7 +328,7 @@ function resolveNames(names: string[] | null, catalog: readonly KeyboardComponen
 
 async function searchBuilds(
   args: z.infer<typeof searchBuildsArgs>,
-  { catalog, ledger }: ToolContext,
+  { catalog, ledger, canShowBuilds }: ToolContext,
 ) {
   const include = resolveNames(args.includeParts, catalog);
   const exclude = resolveNames(args.excludeParts, catalog);
@@ -403,8 +412,18 @@ async function searchBuilds(
     }
   }
 
+  const shown = Boolean(args.show && canShowBuilds && builds.length > 0);
+
+  if (shown) {
+    ledger.shown = {
+      refs: builds.map((build) => build.ref),
+      note: (args.note ?? "").trim().slice(0, 200) || "Updated by Meg",
+    };
+  }
+
   return {
     builds,
+    ...(shown ? { shownOnScreen: true } : {}),
     ...(result.blocker ? { blocker: result.blocker } : {}),
     ...(result.closestOverBudget
       ? {

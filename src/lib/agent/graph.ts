@@ -32,7 +32,7 @@ const workflow = new StateGraph(KeybotAgentState)
     state.route === "agent" ? "meg" : "deterministic",
   )
   .addConditionalEdges("meg", (state: KeybotAgentStateType) =>
-    state.draft ? "guard" : "deterministic",
+    state.response ? END : state.draft ? "guard" : "deterministic",
   )
   .addConditionalEdges("guard", (state: KeybotAgentStateType) => {
     if (state.response) return END;
