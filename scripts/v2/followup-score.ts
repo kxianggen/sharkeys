@@ -212,6 +212,15 @@ async function main() {
     });
     console.log(`${row.id} ${label}: ${verdict.pass ? "PASS" : "FAIL"} (${verdict.why}) · ${response.trace.ms} ms · USD ${usd.toFixed(4)}`);
 
+    // DEV only (console, not the results file): why tools failed or the
+    // guard objected, for tuning. TEST rows are never inspected.
+    if (split === "dev") {
+      for (const call of response.trace.toolCalls.filter((item) => item.error)) {
+        console.log(`  ${call.name} error: ${call.error}`);
+      }
+      for (const breach of response.trace.breaches) console.log(`  guard: ${breach}`);
+    }
+
     if (spent > maxUsd) {
       console.log(`Spend USD ${spent.toFixed(3)} passed the cap; stopping early.`);
       break;

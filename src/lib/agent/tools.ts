@@ -49,6 +49,8 @@ export type ToolCallRecord = {
   // search_builds only: how many builds came back, and the blocker if none.
   builds?: number;
   blocker?: string;
+  // Internal trace only (the API route strips it): why a call failed.
+  error?: string;
 };
 
 export type AgentLedger = {
@@ -256,10 +258,12 @@ export async function runAgentTool(
   }
 
   const record = output as { error?: unknown; builds?: unknown[]; blocker?: { kind?: string } };
+  const failed = typeof output === "object" && output !== null && "error" in output;
 
   context.ledger.calls.push({
     name,
-    ok: !(typeof output === "object" && output !== null && "error" in output),
+    ok: !failed,
+    ...(failed ? { error: String(record.error).slice(0, 200) } : {}),
     ...(name === "search_builds" && Array.isArray(record?.builds)
       ? { builds: record.builds.length, ...(record.blocker?.kind ? { blocker: record.blocker.kind } : {}) }
       : {}),
