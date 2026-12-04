@@ -46,7 +46,7 @@ const devExamples = [
   ["ok can, how to buy this", "Explain sharkeys does not sell parts; each part card links to where to buy it. No tool needed."],
   ["lol ok what else can u do", "Say briefly what Meg can do: find builds, explain parts, check fit, make builds cheaper. No tool needed."],
   ["will the C3 Equalz stabs fit this pcb", "One call: check_compatibility with the selected build's PCB id and stabilizer 'C3 Equalz'; repeat the verdict."],
-  ["is mechanical keyboard loud", "Explain that it depends on the switches; silent switches exist. No product push. No tool needed."],
+  ["is mechanical keyboard loud", "Explain that it depends on the switches; silent switches exist. No product push."],
   ["omg cute, does it sound nice too", "Describe the sound of the selected build's switch from its facts in screenBuilds. No tool needed."],
   ["fine, what's the closest thing you have to a Q1", "Say the Q1 is not in our catalogue; search_builds for the closest we have (e.g. 75% premium; show: true when canShowBuilds) and describe it."],
   ["ok this one lah. last price?", "Give the selected build's total from screenBuilds. Say we don't sell or bargain; if they want cheaper, search_builds with ranking 'cheaper' and a budget below that total."],
