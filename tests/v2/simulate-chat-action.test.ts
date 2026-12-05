@@ -11,8 +11,9 @@ import {
 import { emptyAppState, sendChat, type AppState } from "../../scripts/v2/lib/app-client";
 
 /**
- * simulator-5 (v2 WS1): chat sends the builds on screen and applies Meg's
- * show_builds action like the configurator. /api/keybot is stubbed with a
+ * simulator-5/6 (v2 WS1): chat sends the builds on screen and applies Meg's
+ * actions like the configurator (show_builds; stage c: replace_selected and
+ * select_build). /api/keybot is stubbed with a
  * fixed reply, so no AI call is made.
  */
 
@@ -72,7 +73,7 @@ const plainReply = (answer: string): KeybotResponse => ({
   clarificationQuestion: null,
 });
 
-describe("simulator-5 chat", () => {
+describe("simulator-6 chat", () => {
   it("sends the builds on screen and canShowBuilds, like the UI", async () => {
     const state = await screenWith65();
     reply = plainReply("Build 1 is the cheapest.");
@@ -117,5 +118,39 @@ describe("simulator-5 chat", () => {
 
     expect(result.buildsChanged).toBe(false);
     expect(state.result).toBe(before);
+  });
+
+  it("applies replace_selected: only that card changes, it stays selected, change line shown", async () => {
+    const state = await screenWith65();
+    state.selectedIndex = 1;
+    const before = state.result!.recommendations;
+    const tkl = await search("tkl");
+    const newBuild = tkl.recommendations[0];
+    reply = {
+      ...plainReply("Swapped."),
+      action: { type: "replace_selected", index: 1, build: newBuild, note: "New switches" },
+    };
+
+    const result = await sendChat("http://localhost:3000", state, "same but with other switches");
+
+    expect(result.buildsChanged).toBe(true);
+    expect(state.selectedIndex).toBe(1);
+    expect(state.result!.recommendations[1]).toEqual(newBuild);
+    expect(state.result!.recommendations[0]).toBe(before[0]);
+    expect(result.text).toContain("(via Meg)");
+    expect(result.returnedIds).toEqual(expect.arrayContaining(Object.values(newBuild.componentIds)));
+  });
+
+  it("applies select_build: the builds stay, the selection moves", async () => {
+    const state = await screenWith65();
+    const before = state.result;
+    reply = { ...plainReply("Build 2 it is."), action: { type: "select_build", index: 1, note: "Build 2 selected" } };
+
+    const result = await sendChat("http://localhost:3000", state, "ok build 2 then");
+
+    expect(result.buildsChanged).toBe(true);
+    expect(state.result).toBe(before);
+    expect(state.selectedIndex).toBe(1);
+    expect(result.text).toContain("Build 2 selected (via Meg)");
   });
 });

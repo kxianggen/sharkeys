@@ -181,7 +181,11 @@ async function main() {
     const screenIds = screen ? screen.recommendations.flatMap((build) => Object.values(build.componentIds)) : [];
     const returnedIds = [
       ...(response.relatedComponentIds ?? []),
-      ...(response.action?.result.recommendations.flatMap((build) => Object.values(build.componentIds)) ?? []),
+      ...(response.action?.type === "show_builds"
+        ? response.action.result.recommendations.flatMap((build) => Object.values(build.componentIds))
+        : response.action?.type === "replace_selected"
+          ? Object.values(response.action.build.componentIds)
+          : []),
     ];
     const invented = checkInventedParts({
       catalogue: catalog.map((component) => ({ id: component.id, name: component.name, brand: component.brand })),
@@ -266,6 +270,8 @@ async function main() {
     `| fell back to the deterministic answer | ${results.filter((r) => r.fallback).length} |`,
     `| reply time, agent rows: p50 / p95 | ${fmt(percentile(msValues, 50), 0, " ms")} / ${fmt(percentile(msValues, 95), 0, " ms")} |`,
     `| cost per agent message: mean / max | USD ${(mean(usdValues) ?? 0).toFixed(4)} / USD ${Math.max(0, ...usdValues).toFixed(4)} |`,
+    // HQ cost rule (5 Dec 2026): mean ≤ USD 0.005 and max ≤ USD 0.01 per message.
+    `| meets the cost rule (mean ≤ 0.005, max ≤ 0.01) | ${(mean(usdValues) ?? 0) <= 0.005 && Math.max(0, ...usdValues) <= 0.01 ? "yes" : "**no**"} |`,
     `| total spent | USD ${spent.toFixed(4)} |`,
     "",
     "| row | label | trap | result | why | route | tools | breaches | ms |",
