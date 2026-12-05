@@ -137,10 +137,41 @@ Agreed with Jayson (passing on HQ's notes) in the WS1 session's design interview
 9. **Speed:** the full-reply median is reported honestly against the baseline. "First text under 2 s" (stage d, with streaming) is the user-facing target.
 10. **Prompt injection:** handled by the agent's instructions, plus traps scored by code (no build change, no unknown IDs), with the guard as the backstop.
 
+## HQ updates (4–5 Dec 2026)
+
+These replace the matching parts of the decisions above.
+
+- **Turn limit (decision 5):** 12 s instead of 7 s (4 Dec).
+- **Cost (decision 6):** mean ≤ USD 0.005 and max ≤ USD 0.01 per message (5 Dec). The DEV budget is USD 0.25 in total (4 Dec).
+- **Model (decision 6):** gpt-4.1-mini stays. gpt-4.1-nano couldn't be compared: the API returns 404, model deprecated (4 Dec).
+- **Stages (decision 3):** (c) = swap one part of the selected card and select a card from chat, with simulator-6. (d) streaming is a priority, no longer a stretch goal (5 Dec).
+
 ## Report back (session fills this in)
 
-- What changed, in plain words, with the files
-- Before/after numbers (scorecard plus the confusion table)
-- p50 / p95 reply time, and the extra cost per message
-- Requests for other workstreams
-- Open questions for HQ
+Interim, after stage (b) (PR #11, approved 5 Dec). Stages (c) and (d) will add to it.
+
+**What changed (stage b), in plain words**
+- Meg is now an agent that looks things up before she answers. She has four tools: find parts, find builds, check that parts fit, and put builds on screen. Code checks her answer before the user sees it. If she breaks a rule twice, or runs out of time, the user gets the old keyword answer instead. Files: `src/lib/agent/` (graph, nodes, tools, guard, prompt).
+- The engine now treats wireless, keycap colour, named parts and "without X" as hard requirements. When nothing fits, it names what blocks it, and it can show the closest build over budget (`src/lib/recommendations/`).
+- Messy wording ("rm2xx", "3 hundred", "bajet") is cleaned up before reading the request (`src/lib/ai/normalize.ts`).
+- The catalogue is cached for 10 minutes (`src/lib/components/catalog-source.ts`).
+- The configurator applies the builds Meg shows, with a "(via Meg)" note (`src/components/configurator/`).
+- Simulator-5 (HQ-approved) and a code-scored follow-up scorer (`scripts/v2/followup-score.ts`).
+
+**Numbers so far (DEV split only, 12 follow-up rows, gpt-4.1-mini)**
+
+| | follow-ups correct | median / p95 full reply | hit the time limit | cost per message, mean / max |
+|---|---|---|---|---|
+| old keyword router, same rows | 3/12 | n/a | n/a | n/a |
+| Meg, 12 s limit (final, `c2f6762`) | 11/12 | 7.4 s / 11.0 s | 0 | USD 0.0039 / 0.0061 |
+
+Files: `eval/v2/results/2026-12-04-ws1-followup-dev-*.md`. TEST has not been run yet. It runs once, at the end of stage (c).
+
+**Latency trade-off (stated honestly)**
+- A full reply from Meg now takes a **median of about 7.4 s** (p95 11 s). Before WS1, the median chat reply was **about 3.5 s** (WS0 baseline, p95 16.4 s). The target was a p50 under 1.5 s. **Meg is about twice as slow as before, and far from that target.**
+- **Why:** most questions now take 2–3 model calls (look something up, then answer), at 3–4 s each. The old bot made one call and answered from keyword-picked facts.
+- **What it buys:** follow-ups handled correctly went from 3/12 to 11/12 on DEV. Meg can now change the build cards. Fit claims come only from the rule engine.
+- **Caveat:** the 7.4 s and 3.5 s come from different measurements (12 DEV scorer rows vs simulated chat turns). The simulator-5 run gives the like-for-like number, measured the same way as the baseline.
+- **Next:** stage (d) streams the reply, aiming for first text in under 2 s. The full reply will still take about as long.
+
+**Open questions for HQ:** none at the moment.
