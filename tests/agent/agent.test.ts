@@ -5,7 +5,7 @@ import { keyboardComponents } from "@/data";
 import { invokeKeybotAgent, type KeybotAgentOptions } from "@/lib/agent";
 import { extractedKeyboardIntentSchema } from "@/lib/ai";
 import { validateBuildSelectionFromIds } from "@/lib/components";
-import type { KeybotRequest } from "@/lib/keybot";
+import type { KeybotRequest, KeybotResponse } from "@/lib/keybot";
 import {
   generateRecommendationsFromIntent,
   type ValidatedRecommendationBuild,
@@ -31,6 +31,12 @@ type CapturedCall = {
   tools?: Array<{ name: string }>;
   input: Array<{ role?: string; type?: string; content?: unknown; output?: string }>;
 };
+
+/** The builds of a show_builds action (fails the test for any other action). */
+function shownResult(action: KeybotResponse["action"]) {
+  if (action?.type !== "show_builds") throw new Error(`expected show_builds, got ${action?.type}`);
+  return action.result;
+}
 
 function answer(text: string, relatedComponentIds: string[] = []): Step {
   return { answer: { answer: text, relatedComponentIds, clarificationQuestion: null } };
@@ -147,7 +153,7 @@ describe("Meg agent: tool loop", () => {
     expect(result.source).toBe("openai");
     expect(result.action?.type).toBe("show_builds");
     expect(result.action?.note).toBe("Cheaper 65% builds");
-    for (const build of result.action!.result.recommendations) {
+    for (const build of shownResult(result.action).recommendations) {
       expect(validateBuildSelectionFromIds({ componentIds: build.componentIds }, keyboardComponents).isValid).toBe(true);
       expect(build.estimatedPrice).toBeLessThanOrEqual(400);
     }
@@ -166,7 +172,7 @@ describe("Meg agent: tool loop", () => {
 
     expect(calls).toHaveLength(2);
     expect(result.action?.note).toBe("Cheaper 65% builds");
-    expect(result.action!.result.recommendations.length).toBeGreaterThan(0);
+    expect(shownResult(result.action).recommendations.length).toBeGreaterThan(0);
     expect(result.trace.breaches).toEqual([]);
   });
 
@@ -190,8 +196,8 @@ describe("Meg agent: tool loop", () => {
     );
 
     expect(result.source).toBe("fallback_error");
-    expect(result.action?.result.recommendations.length).toBeGreaterThan(0);
-    expect(result.answer).toContain("new builds on your screen");
+    expect(shownResult(result.action).recommendations.length).toBeGreaterThan(0);
+    expect(result.answer).toContain("builds on your screen");
     expect(result.trace.fallback).toBe("error");
   });
 
@@ -312,6 +318,116 @@ describe("Meg agent: tool loop", () => {
 
     expect(calls[0].max_output_tokens).toBe(450);
     expect(JSON.stringify(calls[0].text)).toContain('"maxLength":600');
+  });
+});
+
+describe("Meg agent: stage (c) screen actions", () => {
+  function partsWithSwitch(switchId: string) {
+    return { ...screenBuild.componentIds, switch: switchId };
+  }
+
+  function switchThatFits() {
+    return keyboardComponents.find(
+      (part) =>
+        part.category === "switch" &&
+        part.id !== screenBuild.componentIds.switch &&
+        validateBuildSelectionFromIds({ componentIds: partsWithSwitch(part.id) }, keyboardComponents).isValid,
+    )!;
+  }
+
+  function switchThatDoesNotFit() {
+    return keyboardComponents.find(
+      (part) =>
+        part.category === "switch" &&
+        !validateBuildSelectionFromIds({ componentIds: partsWithSwitch(part.id) }, keyboardComponents).isValid,
+    )!;
+  }
+
+  it("swap_part changes one part of the selected build, validated, and returns replace_selected", async () => {
+    const newSwitch = switchThatFits();
+    const { result, calls } = await run(withScreen("same build but with these switches"), [
+      { tools: [{ name: "swap_part", args: { category: "switch", part: newSwitch.name, note: null } }] },
+      answer("I've swapped the switches."),
+    ]);
+
+    const output = JSON.parse(calls[1].input.find((item) => item.type === "function_call_output")!.output!);
+    expect(output.fits).toBe(true);
+    expect(result.action?.type).toBe("replace_selected");
+    if (result.action?.type !== "replace_selected") throw new Error("no swap");
+    expect(result.action.index).toBe(0);
+    expect(result.action.build.componentIds).toEqual(partsWithSwitch(newSwitch.id));
+    expect(validateBuildSelectionFromIds({ componentIds: result.action.build.componentIds }, keyboardComponents).isValid).toBe(true);
+    expect(result.trace.screenAction).toBe("replace_selected");
+    expect(result.trace.breaches).toEqual([]);
+  });
+
+  it("a swap the rule engine refuses changes nothing and returns the problems", async () => {
+    const badSwitch = switchThatDoesNotFit();
+    const { result, calls } = await run(withScreen("put these switches in"), [
+      { tools: [{ name: "swap_part", args: { category: "switch", part: badSwitch.id, note: null } }] },
+      answer("Those switches don't fit this PCB."),
+    ]);
+
+    const output = JSON.parse(calls[1].input.find((item) => item.type === "function_call_output")!.output!);
+    expect(output.fits).toBe(false);
+    expect(output.problems.length).toBeGreaterThan(0);
+    expect(result.action).toBeUndefined();
+    expect(result.trace.toolCalls[0]).toMatchObject({ name: "swap_part", ok: true, fits: false });
+  });
+
+  it("select_build selects a card on screen; a build number not on screen is an error", async () => {
+    const twoBuilds: KeybotRequest = {
+      message: "ok build 2 then",
+      context: {
+        currentBuilds: [
+          { id: "a", componentIds: screenBuild.componentIds },
+          { id: "b", componentIds: screenBuild.componentIds },
+        ],
+        canShowBuilds: true,
+      },
+    };
+    const ok = await run(twoBuilds, [{ tools: [{ name: "select_build", args: { build: 2 } }] }, answer("Build 2 is selected.")]);
+    expect(ok.result.action).toEqual({ type: "select_build", index: 1, note: "Build 2 selected" });
+
+    const missing = await run(twoBuilds, [{ tools: [{ name: "select_build", args: { build: 5 } }] }, answer("There's no build 5.")]);
+    expect(missing.result.action).toBeUndefined();
+    expect(missing.result.trace.toolCalls[0].ok).toBe(false);
+  });
+
+  it("allows one change to the screen per reply", async () => {
+    const newSwitch = switchThatFits();
+    const { result } = await run(withScreen("swap switches, and show build 1"), [
+      {
+        tools: [
+          { name: "swap_part", args: { category: "switch", part: newSwitch.id, note: null } },
+          { name: "select_build", args: { build: 1 } },
+        ],
+      },
+      answer("I've swapped the switches."),
+    ]);
+
+    expect(result.action?.type).toBe("replace_selected");
+    expect(result.trace.toolCalls.map((call) => call.ok)).toEqual([true, false]);
+  });
+
+  it("offers swap_part and select_build only with builds on screen where the page can apply them", async () => {
+    const onScreen = await run(withScreen("hi there, quick question"), [answer("Sure.")]);
+    const noShow = await run(withScreen("hi there, quick question", false), [answer("Sure.")]);
+    const names = (call: { tools?: Array<{ name: string }> }) => (call.tools ?? []).map((tool) => tool.name);
+
+    expect(names(onScreen.calls[0])).toEqual(expect.arrayContaining(["swap_part", "select_build"]));
+    expect(names(noShow.calls[0])).not.toContain("swap_part");
+    expect(names(noShow.calls[0])).not.toContain("select_build");
+  });
+
+  it("the guard still rejects 'I've selected' when nothing changed", async () => {
+    const { result } = await run(withScreen("which one is best?"), [
+      answer("I've selected build 1 for you."),
+      answer("Build 1 is my pick."),
+    ]);
+
+    expect(result.trace.breaches[0]).toContain("nothing on screen changed");
+    expect(result.answer).toBe("Build 1 is my pick.");
   });
 });
 

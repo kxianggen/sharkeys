@@ -4,6 +4,7 @@ import { extractedKeyboardIntentSchema } from "@/lib/ai";
 import {
   recommendationComponentIdsSchema,
   recommendationResultSchema,
+  validatedRecommendationBuildSchema,
 } from "@/lib/recommendations/schemas";
 import { componentIdSelectionSchema } from "@/lib/types";
 
@@ -68,15 +69,36 @@ export const keybotResponseSchema = z
     relatedComponentIds: z.array(z.string().min(1)).optional(),
     clarificationQuestion: z.string().min(1).nullable().optional(),
     error: z.string().optional(),
-    // v2 WS1: Meg changed the builds on screen. Every build in `result` came
-    // from the recommendation engine and passed the rule engine this turn.
+    // v2 WS1: Meg changed the builds on screen. Every build here came from
+    // the recommendation engine and passed the rule engine this turn.
+    //   show_builds: replace all cards (stage b)
+    //   replace_selected: one part of the selected card changed (stage c)
+    //   select_build: a card on screen was selected (stage c)
     action: z
-      .object({
-        type: z.literal("show_builds"),
-        result: recommendationResultSchema,
-        note: z.string().min(1).max(200),
-      })
-      .strict()
+      .discriminatedUnion("type", [
+        z
+          .object({
+            type: z.literal("show_builds"),
+            result: recommendationResultSchema,
+            note: z.string().min(1).max(200),
+          })
+          .strict(),
+        z
+          .object({
+            type: z.literal("replace_selected"),
+            index: z.number().int().min(0).max(5),
+            build: validatedRecommendationBuildSchema,
+            note: z.string().min(1).max(200),
+          })
+          .strict(),
+        z
+          .object({
+            type: z.literal("select_build"),
+            index: z.number().int().min(0).max(5),
+            note: z.string().min(1).max(200),
+          })
+          .strict(),
+      ])
       .optional(),
   })
   .strict();

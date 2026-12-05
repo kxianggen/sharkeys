@@ -78,7 +78,13 @@ export async function invokeKeybotAgent(
       breaches: session?.breaches ?? [],
       fallback: finalState.fallback?.kind ?? null,
       usage: session?.usage ?? { inputTokens: 0, outputTokens: 0 },
-      shownBuilds: response.action?.result.recommendations.length ?? 0,
+      shownBuilds:
+        response.action?.type === "show_builds"
+          ? response.action.result.recommendations.length
+          : response.action?.type === "replace_selected"
+            ? 1
+            : 0,
+      screenAction: response.action?.type ?? null,
       ms: Date.now() - startedAt,
     },
   };

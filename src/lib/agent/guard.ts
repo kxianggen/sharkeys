@@ -29,7 +29,7 @@ const secretPattern = /\bsk-[A-Za-z0-9_-]{4,}|\b(?:api[\s_-]?key|secret|token)\s
 const moneyPattern = /(?:MYR|RM|USD|\$)\s*([\d,]+(?:\.\d{1,2})?)/gi;
 const compatibilityPattern = /\b(?:fits?|fitting|compatible|incompatible|works? with|won'?t work with|doesn'?t work with)\b/i;
 const changeClaimPattern =
-  /\b(?:i(?:'ve| have)?\s+(?:updated|changed|swapped|replaced|switched|put up|added)|(?:updated|changed|replaced) (?:your|the) builds?|here (?:are|is) (?:your|the) (?:new|updated) builds?|(?:now|updated) on (?:your|the) screen)\b/i;
+  /\b(?:i(?:'ve| have)?\s+(?:updated|changed|swapped|replaced|switched|put up|added|selected)|(?:updated|changed|replaced) (?:your|the) builds?|here (?:are|is) (?:your|the) (?:new|updated) builds?|(?:now|updated) on (?:your|the) screen)\b/i;
 
 /** Returns the reason the answer breaks a rule, or null when it is grounded. */
 export function findGuardBreach(draft: AgentDraft, grounding: GuardGrounding): string | null {
@@ -64,8 +64,8 @@ export function findGuardBreach(draft: AgentDraft, grounding: GuardGrounding): s
     return "You made a compatibility claim without calling check_compatibility this turn. Call it, or do not say whether parts fit.";
   }
 
-  if (changeClaimPattern.test(text) && !grounding.ledger.shown) {
-    return "You said the builds changed, but show_builds was not called. Only say builds changed after show_builds succeeds.";
+  if (changeClaimPattern.test(text) && !grounding.ledger.shown && !grounding.ledger.screenChange) {
+    return "You said the builds changed, but nothing on screen changed this turn. Only say so after search_builds with show, show_builds, swap_part or select_build succeeds.";
   }
 
   return null;

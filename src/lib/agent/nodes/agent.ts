@@ -13,7 +13,7 @@ import { createOpenAIClient } from "@/lib/openai";
 import type { AgentDraft } from "../guard";
 import { buildAgentPayload, composeAgentSystemPrompt } from "../prompt";
 import type { AgentSession, KeybotAgentStateType } from "../state";
-import { buildAgentTools, runAgentTool } from "../tools";
+import { buildAgentTools, hasScreenChange, runAgentTool } from "../tools";
 import { buildAgentResponse } from "./guard";
 import { readAgentOptions } from "./route";
 
@@ -119,7 +119,7 @@ export async function agentNode(
 
   try {
     const client = options.client ?? createOpenAIClient(options.apiKey ?? openAIConfig.OPENAI_API_KEY);
-    const tools = buildAgentTools(session.canShowBuilds);
+    const tools = buildAgentTools(session.canShowBuilds, session.screenBuilds.length > 0);
     let rounds = 0;
 
     for (;;) {
@@ -176,6 +176,7 @@ export async function agentNode(
           catalog: session.catalog,
           ledger: session.ledger,
           canShowBuilds: session.canShowBuilds,
+          screenBuilds: session.screenBuilds,
         });
 
         session.input.push(
@@ -190,13 +191,13 @@ export async function agentNode(
     // Builds were already found and shown (validated by the engine), but Meg
     // ran out of time before writing her reply (DEV run 1, m080). Keep the
     // builds and say so with fixed wording: no model text, nothing to guard.
-    if (session.ledger.shown) {
+    if (hasScreenChange(session.ledger)) {
       return {
         fallback: { kind: "error", error: message },
         response: buildAgentResponse(
           session,
           {
-            answer: "I've put new builds on your screen. Have a look at the cards, and ask me about any part.",
+            answer: "I've updated the builds on your screen. Have a look at the cards, and ask me about any part.",
             relatedComponentIds: [],
             clarificationQuestion: null,
           },

@@ -8,7 +8,11 @@ import {
 } from "@/lib/components";
 import { resolvePartName } from "@/lib/recommendations/constraints";
 import type { HardConstraints } from "@/lib/recommendations/constraints";
-import type { RecommendationResult } from "@/lib/recommendations/schemas";
+import type {
+  RecommendationComponentIds,
+  RecommendationResult,
+  ValidatedRecommendationBuild,
+} from "@/lib/recommendations/schemas";
 import { generateRecommendationsFromIntent } from "@/lib/recommendations/service";
 import {
   componentCategorySchema,
@@ -20,6 +24,8 @@ import {
   type ComponentCategory,
   type KeyboardComponent,
 } from "@/lib/types";
+
+import type { ScreenBuild } from "./prompt";
 
 /**
  * v2 WS1 stage (b): the tools Meg can call.
@@ -51,7 +57,14 @@ export type ToolCallRecord = {
   blocker?: string;
   // Internal trace only (the API route strips it): why a call failed.
   error?: string;
+  // swap_part only: whether the rule engine passed the new build.
+  fits?: boolean;
 };
+
+// v2 WS1 stage (c): a change to the screen other than replacing all builds.
+export type ScreenChange =
+  | { type: "replace_selected"; index: number; build: ValidatedRecommendationBuild; note: string }
+  | { type: "select_build"; index: number; note: string };
 
 export type AgentLedger = {
   partIds: Set<string>;
@@ -61,8 +74,14 @@ export type AgentLedger = {
   searches: RecommendationResult[];
   compatibilityChecked: boolean;
   shown: { refs: string[]; note: string } | null;
+  screenChange: ScreenChange | null;
   calls: ToolCallRecord[];
 };
+
+/** At most one change to the user's screen per reply. */
+export function hasScreenChange(ledger: AgentLedger) {
+  return Boolean(ledger.shown || ledger.screenChange);
+}
 
 export function createLedger(): AgentLedger {
   return {
@@ -72,6 +91,7 @@ export function createLedger(): AgentLedger {
     searches: [],
     compatibilityChecked: false,
     shown: null,
+    screenChange: null,
     calls: [],
   };
 }
@@ -134,12 +154,22 @@ const checkCompatibilityArgs = z.object({
   stabilizer: z.string().nullable(),
 });
 
+const swapPartArgs = z.object({
+  category: categorySchema.describe("Which part of the selected build to change."),
+  part: z.string().describe("The new part's name or id, e.g. 'Oil King'."),
+  note: z.string().nullable().describe("One short line for the user, e.g. 'Oil King switches instead'."),
+});
+
+const selectBuildArgs = z.object({
+  build: z.number().int().min(1).max(6).describe("The build's number on screen (1 = Build 1)."),
+});
+
 const showBuildsArgs = z.object({
   refs: z.array(z.string()).min(1).max(maxBuildResults).describe("Build refs from search_builds in this turn, best first."),
   note: z.string().describe("One short line for the user saying what changed, e.g. 'Cheaper builds under RM300'."),
 });
 
-export function buildAgentTools(canShowBuilds: boolean) {
+export function buildAgentTools(canShowBuilds: boolean, hasScreenBuilds = false) {
   const tools = [
     zodResponsesFunction({
       name: "search_parts",
@@ -168,6 +198,23 @@ export function buildAgentTools(canShowBuilds: boolean) {
         description:
           "Replace the builds on the user's screen with builds from search_builds in this turn. The only way to change their builds.",
         parameters: showBuildsArgs,
+      }) as unknown as (typeof tools)[number],
+    );
+  }
+
+  // Stage (c): change one card, or pick one, where builds are on screen.
+  if (canShowBuilds && hasScreenBuilds) {
+    tools.push(
+      zodResponsesFunction({
+        name: "swap_part",
+        description:
+          "Change one part of the selected build on screen and keep the rest (e.g. 'this build but with Oil Kings'). The rule engine checks the whole new build: if it fits, it replaces the selected card; if not, nothing changes and you get the problems.",
+        parameters: swapPartArgs,
+      }) as unknown as (typeof tools)[number],
+      zodResponsesFunction({
+        name: "select_build",
+        description: "Select a build on screen by its number, when the user picks one (e.g. 'show me build 2', 'I'll take the third').",
+        parameters: selectBuildArgs,
       }) as unknown as (typeof tools)[number],
     );
   }
@@ -225,6 +272,8 @@ export type ToolContext = {
   catalog: readonly KeyboardComponent[];
   ledger: AgentLedger;
   canShowBuilds: boolean;
+  // The builds on the user's screen (stage c: swap_part, select_build).
+  screenBuilds?: readonly ScreenBuild[];
 };
 
 export async function runAgentTool(
@@ -250,6 +299,12 @@ export async function runAgentTool(
       case "show_builds":
         output = showBuilds(showBuildsArgs.parse(args), context);
         break;
+      case "swap_part":
+        output = await swapPart(swapPartArgs.parse(args), context);
+        break;
+      case "select_build":
+        output = selectBuild(selectBuildArgs.parse(args), context);
+        break;
       default:
         output = { error: `Unknown tool "${name}".` };
     }
@@ -257,7 +312,7 @@ export async function runAgentTool(
     output = { error: error instanceof Error ? error.message : "Tool arguments were not valid." };
   }
 
-  const record = output as { error?: unknown; builds?: unknown[]; blocker?: { kind?: string } };
+  const record = output as { error?: unknown; builds?: unknown[]; blocker?: { kind?: string }; fits?: unknown };
   const failed = typeof output === "object" && output !== null && "error" in output;
 
   context.ledger.calls.push({
@@ -267,6 +322,7 @@ export async function runAgentTool(
     ...(name === "search_builds" && Array.isArray(record?.builds)
       ? { builds: record.builds.length, ...(record.blocker?.kind ? { blocker: record.blocker.kind } : {}) }
       : {}),
+    ...(name === "swap_part" && typeof record?.fits === "boolean" ? { fits: record.fits } : {}),
   });
 
   return output;
@@ -416,7 +472,7 @@ async function searchBuilds(
     }
   }
 
-  const shown = Boolean(args.show && canShowBuilds && builds.length > 0);
+  const shown = Boolean(args.show && canShowBuilds && builds.length > 0 && !hasScreenChange(ledger));
 
   if (shown) {
     ledger.shown = {
@@ -475,6 +531,32 @@ function looseNameMatch(given: string, inSlot: readonly KeyboardComponent[]) {
   return undefined;
 }
 
+/**
+ * One part for one slot: an exact id, then the catalogue name matcher, then
+ * the word match (a clear best guess is flagged). Shared by
+ * check_compatibility and swap_part.
+ */
+export function resolveSlotPart(
+  given: string,
+  category: ComponentCategory,
+  catalog: readonly KeyboardComponent[],
+): { component: KeyboardComponent; guessed: boolean } | { component: null; wrongCategory?: string } {
+  const byId = catalog.find((part) => part.id === given);
+
+  if (byId) {
+    return byId.category === category
+      ? { component: byId, guessed: false }
+      : { component: null, wrongCategory: byId.category };
+  }
+
+  const inSlot = catalog.filter((part) => part.category === category);
+  const named = resolvePartName(given, inSlot)[0];
+  if (named) return { component: named, guessed: false };
+
+  const loose = looseNameMatch(given, inSlot);
+  return loose ? { component: loose.part, guessed: loose.guessed } : { component: null };
+}
+
 function checkCompatibility(
   args: z.infer<typeof checkCompatibilityArgs>,
   { catalog, ledger }: ToolContext,
@@ -491,18 +573,16 @@ function checkCompatibility(
 
     // An id, or a part name (DEV run 2, m119: a name made the check fail and
     // cost a round). Names are matched within the slot's category only.
-    const inSlot = catalog.filter((part) => part.category === category);
-    const exact = catalog.find((part) => part.id === given) ?? resolvePartName(given, inSlot)[0];
-    const loose = exact ? undefined : looseNameMatch(given, inSlot);
-    const component = exact ?? loose?.part;
-    if (loose?.guessed) guessed.push(`"${given}" was read as ${component!.name}`);
-    if (!component) {
+    const found = resolveSlotPart(given, category, catalog);
+    if (!found.component) {
+      if (found.wrongCategory) {
+        return { error: `${given} is a ${found.wrongCategory}, not a ${category}.` };
+      }
       unknown.push(given);
       continue;
     }
-    if (component.category !== category) {
-      return { error: `${given} is a ${component.category}, not a ${category}.` };
-    }
+    const component = found.component;
+    if (found.guessed) guessed.push(`"${given}" was read as ${component.name}`);
 
     componentIds[category] = component.id;
     checkedParts[category] = component.name;
@@ -552,6 +632,144 @@ function showBuilds(
   ledger.shown = { refs: args.refs, note: args.note.trim().slice(0, 200) || "Updated by Meg" };
 
   return { shown: args.refs.length };
+}
+
+/**
+ * swap_part: the selected build with one part changed. The new build is
+ * assembled by the recommendation engine from exactly those six parts, so
+ * the rule engine validates it like any other build; if it doesn't fit,
+ * nothing on screen changes.
+ */
+async function swapPart(
+  args: z.infer<typeof swapPartArgs>,
+  { catalog, ledger, canShowBuilds, screenBuilds = [] }: ToolContext,
+) {
+  if (!canShowBuilds) return { error: "Builds cannot be changed on this page." };
+  if (hasScreenChange(ledger)) return { error: "The screen was already changed in this reply; one change per reply." };
+
+  const index = screenBuilds.findIndex((build) => build.selected);
+  const selected = screenBuilds[index];
+
+  if (!selected || selected.components.length !== componentCategories.length) {
+    return { error: "No complete build is selected on screen." };
+  }
+
+  const found = resolveSlotPart(args.part, args.category, catalog);
+
+  if (!found.component) {
+    return {
+      error: found.wrongCategory
+        ? `${args.part} is a ${found.wrongCategory}, not a ${args.category}.`
+        : `Not in our catalogue: ${args.part}. Say we don't have it, or use search_parts for the closest ${args.category}.`,
+    };
+  }
+
+  const newPart = found.component;
+  const oldPart = selected.components.find((part) => part.category === args.category)!;
+  notePart(ledger, newPart);
+
+  if (newPart.id === oldPart.id) {
+    return { error: `${newPart.name} is already in the selected build.` };
+  }
+
+  const componentIds = Object.fromEntries(
+    selected.components.map((part) => [part.category, part.category === args.category ? newPart.id : part.id]),
+  ) as RecommendationComponentIds;
+
+  // The engine's verdict on the whole new build. It is final.
+  const verdict = validateBuildSelectionFromIds({ componentIds }, catalog);
+  ledger.compatibilityChecked = true;
+  const swapped = { category: args.category, from: oldPart.name, to: newPart.name };
+  const guess = found.guessed ? { note: `"${args.part}" was read as ${newPart.name}. Name the part you used.` } : {};
+
+  if (!verdict.isValid) {
+    return {
+      fits: false,
+      swapped,
+      problems: verdict.errors.map((issue) => issue.message),
+      onScreen: "unchanged",
+      ...guess,
+    };
+  }
+
+  const intent = extractedKeyboardIntentSchema.parse({
+    budget: null,
+    layout: null,
+    soundProfile: null,
+    useCase: "unknown",
+    beginnerFriendly: null,
+    switchTechnology: null,
+    colour: null,
+    priorities: [],
+    constraints: [],
+    clarificationNeeded: false,
+    clarificationQuestion: null,
+  });
+  const result = await generateRecommendationsFromIntent(
+    { intent, source: "structured" },
+    {
+      catalogComponents: catalog,
+      constraints: { includePartIds: Object.values(componentIds) },
+      maxRecommendations: 1,
+    },
+  );
+  const build = result.recommendations[0];
+
+  // Kit rules can still refuse a set the pairwise checks allow.
+  if (!build || componentCategories.some((category) => build.componentIds[category] !== componentIds[category])) {
+    return {
+      fits: false,
+      swapped,
+      problems: [result.blocker?.message ?? "Our build rules don't allow this combination."],
+      onScreen: "unchanged",
+      ...guess,
+    };
+  }
+
+  addAmount(ledger, build.estimatedPrice);
+  if (selected.totalRM !== null && build.estimatedPrice !== null) {
+    addAmount(ledger, Math.abs(build.estimatedPrice - selected.totalRM));
+  }
+  componentCategories.forEach((category) => notePart(ledger, build.components[category]));
+
+  ledger.screenChange = {
+    type: "replace_selected",
+    index,
+    build,
+    note: (args.note ?? "").trim().slice(0, 200) || `${newPart.name} instead of ${oldPart.name}`,
+  };
+
+  return {
+    fits: true,
+    swapped,
+    shownOnScreen: true,
+    totalRM: build.estimatedPrice,
+    previousTotalRM: selected.totalRM,
+    ...guess,
+  };
+}
+
+/** select_build: pick a build that is already on screen. Nothing is searched. */
+function selectBuild(
+  args: z.infer<typeof selectBuildArgs>,
+  { ledger, canShowBuilds, screenBuilds = [] }: ToolContext,
+) {
+  if (!canShowBuilds) return { error: "Builds cannot be changed on this page." };
+  if (hasScreenChange(ledger)) return { error: "The screen was already changed in this reply; one change per reply." };
+
+  const index = args.build - 1;
+  const build = screenBuilds[index];
+
+  if (!build) {
+    return { error: `There are ${screenBuilds.length} builds on screen; build ${args.build} doesn't exist.` };
+  }
+  if (build.selected) {
+    return { alreadySelected: true, label: build.label };
+  }
+
+  ledger.screenChange = { type: "select_build", index, note: `Build ${args.build} selected` };
+
+  return { selected: `Build ${args.build}`, totalRM: build.totalRM, shownOnScreen: true };
 }
 
 /** The RecommendationResult the UI applies, built only from ledger builds. */
