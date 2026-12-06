@@ -67,6 +67,7 @@ export async function routeNode(
       modelCalls: 0,
       usage: { inputTokens: 0, outputTokens: 0 },
       breaches: [],
+      streamedChars: 0,
     },
   };
 }

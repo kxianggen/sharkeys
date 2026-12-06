@@ -1,10 +1,14 @@
+import type { LangGraphRunnableConfig } from "@langchain/langgraph";
+
 import { keybotResponseSchema } from "@/lib/keybot/schemas";
 import { collectGroundedAmounts } from "@/lib/keybot/service";
 import { requiredComponentCategories } from "@/lib/types";
 
 import { filterRelatedIds, findGuardBreach, type AgentDraft, type GuardGrounding } from "../guard";
 import type { AgentSession, KeybotAgentStateType } from "../state";
+import { resetStreamedText } from "../stream-guard";
 import { buildShownResult, toCents } from "../tools";
+import { readAgentOptions } from "./route";
 
 export function buildGrounding(session: AgentSession): GuardGrounding {
   const amounts = new Set(collectGroundedAmounts(session.facts));
@@ -37,7 +41,10 @@ export function buildGrounding(session: AgentSession): GuardGrounding {
  * guard node: checks the agent's answer in code. A first breach sends the
  * agent back with the reason; a second one falls back to the safe draft.
  */
-export async function guardNode(state: KeybotAgentStateType): Promise<Partial<KeybotAgentStateType>> {
+export async function guardNode(
+  state: KeybotAgentStateType,
+  config?: LangGraphRunnableConfig,
+): Promise<Partial<KeybotAgentStateType>> {
   const session = state.session!;
   const draft = state.draft!;
   const grounding = buildGrounding(session);
@@ -45,6 +52,9 @@ export async function guardNode(state: KeybotAgentStateType): Promise<Partial<Ke
 
   if (breach) {
     session.breaches.push(breach);
+    // Stage (d): the user may have seen the sentences before the breach.
+    // Take them back; the retry or the safe answer replaces them.
+    resetStreamedText(session, readAgentOptions(config).onEvent);
 
     return session.breaches.length === 1
       ? { retryReason: breach, draft: null }

@@ -40,6 +40,8 @@ export type AgentSession = {
   modelCalls: number;
   usage: AgentUsage;
   breaches: string[];
+  // Stage (d): answer characters already streamed to the user this turn.
+  streamedChars: number;
 };
 
 export type KeybotTrace = {
