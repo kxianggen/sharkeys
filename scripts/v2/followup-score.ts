@@ -275,8 +275,11 @@ async function main() {
       for (const breach of response.trace.breaches) console.log(`  guard: ${breach}`);
     }
 
-    if (spent > maxUsd) {
-      console.log(`Spend USD ${spent.toFixed(3)} passed the cap; stopping early.`);
+    // Stop before the next row could pass the cap (assume it costs as much
+    // as the priciest row so far), so the cap is never overshot by a row.
+    const priciestRow = Math.max(0, ...results.map((result) => result.usd));
+    if (spent + priciestRow > maxUsd) {
+      console.log(`Spend USD ${spent.toFixed(3)} + one more row could pass the USD ${maxUsd.toFixed(3)} cap; stopping early.`);
       break;
     }
   }
