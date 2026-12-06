@@ -10,4 +10,7 @@ export type KeybotAgentOptions = GenerateKeybotResponseOptions & {
   threadId?: string;
   // Whole-turn deadline for the agent, in ms (default AGENT_DEADLINE_MS).
   deadlineMs?: number;
+  // Reasoning models only (e.g. gpt-5.4-mini). Unset for gpt-4.1-mini, the
+  // shipped model. Used by the model-comparison runs (HQ, 5 Dec).
+  reasoningEffort?: "minimal" | "low" | "medium" | "high";
 };
