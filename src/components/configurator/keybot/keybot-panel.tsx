@@ -14,6 +14,7 @@ import {
   KeybotAvatar,
   KeybotLoadingState,
   KeybotMessageBubble,
+  KeybotStreamingBubble,
 } from "@/components/configurator/keybot/keybot-message";
 import type {
   ApiErrorResponse,
@@ -24,7 +25,16 @@ import type {
 } from "@/components/configurator/types";
 import { track } from "@/lib/analytics";
 import { isRateLimited, RATE_LIMIT_MESSAGE } from "@/lib/api/rate-limit";
-import type { KeybotAction, KeybotApiResponse } from "@/lib/keybot/schemas";
+import type {
+  KeybotAction,
+  KeybotApiResponse,
+  KeybotResponse,
+} from "@/lib/keybot/schemas";
+import {
+  isKeybotStream,
+  KEYBOT_STREAM_CONTENT_TYPE,
+  readKeybotStream,
+} from "@/lib/keybot/stream";
 import type { KeyboardComponent } from "@/lib/types";
 
 export type KeybotPanelProps = {
@@ -54,6 +64,9 @@ export function KeybotPanel({
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Stage (d): the reply while it streams (status line, then answer text).
+  const [streamStatus, setStreamStatus] = useState<string | null>(null);
+  const [streamText, setStreamText] = useState("");
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const contextSummary = getKeybotContextSummary({
     catalogById,
@@ -91,7 +104,7 @@ export function KeybotPanel({
         block: "end",
       });
     }
-  }, [messages, isSending]);
+  }, [messages, isSending, streamText]);
 
   async function sendKeybotMessage(messageText: string) {
     const trimmedMessage = messageText.trim();
@@ -118,6 +131,7 @@ export function KeybotPanel({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Accept: `${KEYBOT_STREAM_CONTENT_TYPE}, application/json`,
         },
         body: JSON.stringify({
           message: trimmedMessage,
@@ -144,14 +158,26 @@ export function KeybotPanel({
         return;
       }
 
-      const body = (await response.json()) as
-        | KeybotApiResponse
-        | ApiErrorResponse;
+      let data: KeybotResponse;
 
-      if (!response.ok || !body.success) {
-        throw new Error(
-          "error" in body ? body.error.message : "Meg could not answer.",
-        );
+      if (response.ok && isKeybotStream(response)) {
+        data = await readKeybotStream(response, {
+          onStatus: setStreamStatus,
+          onDelta: (text) => setStreamText((current) => current + text),
+          onReset: () => setStreamText(""),
+        });
+      } else {
+        const body = (await response.json()) as
+          | KeybotApiResponse
+          | ApiErrorResponse;
+
+        if (!response.ok || !body.success) {
+          throw new Error(
+            "error" in body ? body.error.message : "Meg could not answer.",
+          );
+        }
+
+        data = body.data;
       }
 
       setMessages((current) => [
@@ -159,14 +185,14 @@ export function KeybotPanel({
         {
           id: createKeybotMessageId("assistant"),
           role: "assistant",
-          content: body.data.answer,
-          relatedComponentIds: body.data.relatedComponentIds,
-          source: body.data.source,
+          content: data.answer,
+          relatedComponentIds: data.relatedComponentIds,
+          source: data.source,
         },
       ]);
 
-      if (body.data.action && onAction) {
-        onAction(body.data.action);
+      if (data.action && onAction) {
+        onAction(data.action);
       }
     } catch (caughtError) {
       const message =
@@ -188,6 +214,8 @@ export function KeybotPanel({
       ]);
     } finally {
       setIsSending(false);
+      setStreamStatus(null);
+      setStreamText("");
     }
   }
 
@@ -282,7 +310,13 @@ export function KeybotPanel({
             </div>
           ) : null}
 
-          {isSending ? <KeybotLoadingState /> : null}
+          {isSending ? (
+            streamText ? (
+              <KeybotStreamingBubble text={streamText} />
+            ) : (
+              <KeybotLoadingState status={streamStatus} />
+            )
+          ) : null}
           <div ref={messagesEndRef} />
         </div>
 

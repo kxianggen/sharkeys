@@ -6,7 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { RotateCcw, Send, X } from "lucide-react";
 
 import { isRateLimited, RATE_LIMIT_MESSAGE } from "@/lib/api/rate-limit";
-import type { KeybotApiResponse } from "@/lib/keybot/schemas";
+import type { KeybotApiResponse, KeybotResponse } from "@/lib/keybot/schemas";
+import {
+  isKeybotStream,
+  KEYBOT_STREAM_CONTENT_TYPE,
+  readKeybotStream,
+} from "@/lib/keybot/stream";
 import { useKeybotThinkingStage } from "@/components/use-keybot-thinking-stage";
 
 type ApiErrorResponse = {
@@ -49,7 +54,11 @@ export function GlobalKeybotLauncher() {
   const [error, setError] = useState<string | null>(null);
   const [messages, setMessages] = useState<FloatingMessage[]>([WELCOME_MESSAGE]);
   const endRef = useRef<HTMLDivElement | null>(null);
-  const thinkingLabel = useKeybotThinkingStage(isSending);
+  // Stage (d): the reply while it streams (status line, then answer text).
+  const [streamStatus, setStreamStatus] = useState<string | null>(null);
+  const [streamText, setStreamText] = useState("");
+  const stageLabel = useKeybotThinkingStage(isSending);
+  const thinkingLabel = streamStatus ?? stageLabel;
 
   useEffect(() => {
     if (hidden) {
@@ -61,7 +70,7 @@ export function GlobalKeybotLauncher() {
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: "end" });
-  }, [messages, isSending]);
+  }, [messages, isSending, streamText]);
 
   if (hidden) {
     return null;
@@ -91,6 +100,7 @@ export function GlobalKeybotLauncher() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Accept: `${KEYBOT_STREAM_CONTENT_TYPE}, application/json`,
         },
         body: JSON.stringify({
           message: trimmed,
@@ -115,12 +125,25 @@ export function GlobalKeybotLauncher() {
         return;
       }
 
-      const body = (await response.json()) as KeybotApiResponse | ApiErrorResponse;
+      let data: KeybotResponse;
 
-      if (!response.ok || !body.success) {
-        throw new Error(
-          "error" in body ? body.error.message : "Meg could not answer.",
-        );
+      if (response.ok && isKeybotStream(response)) {
+        data = await readKeybotStream(response, {
+          onStatus: setStreamStatus,
+          onDelta: (text) => setStreamText((current) => current + text),
+          onReset: () => setStreamText(""),
+        });
+      } else {
+        const body = (await response.json()) as
+          KeybotApiResponse | ApiErrorResponse;
+
+        if (!response.ok || !body.success) {
+          throw new Error(
+            "error" in body ? body.error.message : "Meg could not answer.",
+          );
+        }
+
+        data = body.data;
       }
 
       setMessages((current) => [
@@ -128,8 +151,8 @@ export function GlobalKeybotLauncher() {
         {
           id: createMessageId("assistant"),
           role: "assistant",
-          content: body.data.answer,
-          source: body.data.source,
+          content: data.answer,
+          source: data.source,
         },
       ]);
     } catch (caughtError) {
@@ -150,6 +173,8 @@ export function GlobalKeybotLauncher() {
       ]);
     } finally {
       setIsSending(false);
+      setStreamStatus(null);
+      setStreamText("");
     }
   }
 
@@ -300,14 +325,23 @@ export function GlobalKeybotLauncher() {
                   width={28}
                 />
               </span>
-              <div className="inline-flex items-center gap-2 rounded-md border-[0.5px] border-border bg-surface px-4 py-3 text-sm leading-6 text-secondary">
-                <span className="flex items-center gap-1" aria-hidden>
-                  <span className="h-1.5 w-1.5 rounded-full bg-text-muted motion-safe:animate-bounce [animation-delay:-0.3s]" />
-                  <span className="h-1.5 w-1.5 rounded-full bg-text-muted motion-safe:animate-bounce [animation-delay:-0.15s]" />
-                  <span className="h-1.5 w-1.5 rounded-full bg-text-muted motion-safe:animate-bounce" />
-                </span>
-                {thinkingLabel}
-              </div>
+              {streamText ? (
+                <div
+                  className="max-w-[82%] whitespace-pre-line rounded-md border-[0.5px] border-border bg-surface px-4 py-3 text-sm leading-6 text-primary"
+                  data-testid="keybot-streaming"
+                >
+                  {streamText}
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-2 rounded-md border-[0.5px] border-border bg-surface px-4 py-3 text-sm leading-6 text-secondary">
+                  <span className="flex items-center gap-1" aria-hidden>
+                    <span className="h-1.5 w-1.5 rounded-full bg-text-muted motion-safe:animate-bounce [animation-delay:-0.3s]" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-text-muted motion-safe:animate-bounce [animation-delay:-0.15s]" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-text-muted motion-safe:animate-bounce" />
+                  </span>
+                  {thinkingLabel}
+                </div>
+              )}
             </div>
           ) : null}
           <div ref={endRef} />
@@ -333,7 +367,9 @@ export function GlobalKeybotLauncher() {
               disabled={isSending}
               onChange={(event) => setInput(event.target.value)}
               placeholder={
-                isSending ? "Meg is pondering..." : "Describe your dream board..."
+                isSending
+                  ? "Meg is pondering..."
+                  : "Describe your dream board..."
               }
               value={input}
             />

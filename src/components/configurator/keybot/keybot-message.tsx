@@ -134,9 +134,32 @@ export function KeybotMessageBubble({
   );
 }
 
-export function KeybotLoadingState() {
+/**
+ * v2 WS1 stage (d): Meg's answer while it streams. Every sentence here has
+ * already passed the guard; the final message replaces this bubble.
+ */
+export function KeybotStreamingBubble({ text }: { text: string }) {
+  return (
+    <div className="flex items-start gap-2.5" data-testid="keybot-streaming">
+      <KeybotAvatar small />
+      <div className="max-w-[86%] sm:max-w-[82%]">
+        <div className="rounded-3xl rounded-tl-md border border-border/70 bg-surface px-4 py-3 text-sm leading-6 text-primary shadow-sm">
+          <div className="space-y-2">
+            {splitKeybotParagraphs(text).map((paragraph) => (
+              <p key={paragraph}>{paragraph}</p>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function KeybotLoadingState({ status }: { status?: string | null }) {
   // Only mounted while a reply is pending, so the stage timer is always active.
-  const label = useKeybotThinkingStage(true);
+  // A real status from the streamed reply replaces the timer label.
+  const stageLabel = useKeybotThinkingStage(true);
+  const label = status ?? stageLabel;
 
   return (
     <div className="flex items-start gap-2.5">

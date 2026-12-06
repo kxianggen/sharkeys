@@ -1,4 +1,5 @@
 import type { GenerateKeybotResponseOptions } from "@/lib/keybot/service";
+import type { KeybotProgressEvent } from "@/lib/keybot/stream";
 
 /**
  * Options threaded through the agent via LangGraph's `configurable`. Extends
@@ -13,4 +14,8 @@ export type KeybotAgentOptions = GenerateKeybotResponseOptions & {
   // Reasoning models only (e.g. gpt-5.4-mini). Unset for gpt-4.1-mini, the
   // shipped model. Used by the model-comparison runs (HQ, 5 Dec).
   reasoningEffort?: "minimal" | "low" | "medium" | "high";
+  // Stage (d): when set, model calls stream and Meg's progress and
+  // guard-checked answer text are sent here as they happen. Unset = no
+  // streaming, exactly as before.
+  onEvent?: (event: KeybotProgressEvent) => void;
 };

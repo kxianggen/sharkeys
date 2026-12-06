@@ -10,11 +10,12 @@ import {
 } from "@/lib/keybot/service";
 import { createOpenAIClient } from "@/lib/openai";
 
-import type { AgentDraft } from "../guard";
+import { findGuardBreach, type AgentDraft } from "../guard";
 import { buildAgentPayload, composeAgentSystemPrompt } from "../prompt";
 import type { AgentSession, KeybotAgentStateType } from "../state";
+import { answerTextFromPartialJson, createStreamGuard, resetStreamedText } from "../stream-guard";
 import { buildAgentTools, hasScreenChange, runAgentTool } from "../tools";
-import { buildAgentResponse } from "./guard";
+import { buildAgentResponse, buildGrounding } from "./guard";
 import { readAgentOptions } from "./route";
 
 // At most this many rounds of tool calls per agent run; then it must answer.
@@ -69,6 +70,50 @@ async function withDeadline<T>(promise: Promise<T>, session: AgentSession, abort
   }
 }
 
+// Stage (d): what the user sees while a tool runs (status, not answer text).
+const toolStatus: Record<string, string> = {
+  search_parts: "Looking up parts…",
+  search_builds: "Finding builds that fit…",
+  check_compatibility: "Checking the parts fit…",
+  show_builds: "Updating your builds…",
+  swap_part: "Swapping the part…",
+  select_build: "Selecting the build…",
+};
+
+type StreamingClient = {
+  responses: {
+    stream(
+      body: unknown,
+      options: unknown,
+    ): AsyncIterable<{ type: string; delta?: string }> & {
+      finalResponse(): Promise<unknown>;
+    };
+  };
+};
+
+/**
+ * One streamed model call. Answer text is read out of the structured-output
+ * JSON as it arrives and handed to onAnswerText; tool calls stream no text.
+ */
+async function streamModelCall(
+  client: StreamingClient,
+  body: unknown,
+  requestOptions: unknown,
+  onAnswerText: (answerSoFar: string) => void,
+) {
+  const stream = client.responses.stream(body, requestOptions);
+  let raw = "";
+
+  for await (const event of stream) {
+    if (event.type === "response.output_text.delta" && typeof event.delta === "string") {
+      raw += event.delta;
+      onAnswerText(answerTextFromPartialJson(raw));
+    }
+  }
+
+  return (await stream.finalResponse()) as ParsedResponse;
+}
+
 /**
  * agent node: Meg as a tool-using agent (OpenAI Responses API).
  *
@@ -90,8 +135,10 @@ export async function agentNode(
     ? options.model ?? defaultVisionModel
     : options.model ?? openAIConfig.OPENAI_MODEL;
   const abort = new AbortController();
+  const emit = options.onEvent;
 
   if (session.input.length === 0) {
+    emit?.({ type: "status", text: "Reading your message…" });
     const payload = JSON.stringify(
       buildAgentPayload(session.facts, session.screenBuilds, session.canShowBuilds),
     );
@@ -126,27 +173,45 @@ export async function agentNode(
       const mustAnswer = rounds >= MAX_TOOL_ROUNDS;
       session.modelCalls += 1;
 
+      const body = {
+        model,
+        max_output_tokens:
+          options.maxOutputTokens ??
+          Math.min(openAIConfig.OPENAI_MAX_OUTPUT_TOKENS, AGENT_MAX_OUTPUT_TOKENS),
+        input: session.input as never,
+        tools,
+        tool_choice: mustAnswer ? ("none" as const) : ("auto" as const),
+        // Several independent tools in one round = one model call fewer.
+        parallel_tool_calls: true,
+        ...(options.reasoningEffort ? { reasoning: { effort: options.reasoningEffort } } : {}),
+        text: { format: zodTextFormat(agentOutputSchema, "keybot_answer") },
+      };
+      const requestOptions = {
+        signal: abort.signal,
+        maxRetries: 0,
+        timeout: Math.max(1, session.deadlineAt - Date.now()),
+      };
+
+      // Stage (d): when streaming, each finished sentence passes the same
+      // guard check as the full answer before it is released.
+      const streamGuard = emit
+        ? createStreamGuard(
+            (sentence) =>
+              findGuardBreach(
+                { answer: sentence, relatedComponentIds: [], clarificationQuestion: null },
+                buildGrounding(session),
+              ),
+            (text) => {
+              session.streamedChars += text.length;
+              emit({ type: "delta", text });
+            },
+          )
+        : null;
+
       const response = (await withDeadline(
-        client.responses.parse(
-          {
-            model,
-            max_output_tokens:
-              options.maxOutputTokens ??
-              Math.min(openAIConfig.OPENAI_MAX_OUTPUT_TOKENS, AGENT_MAX_OUTPUT_TOKENS),
-            input: session.input as never,
-            tools,
-            tool_choice: mustAnswer ? "none" : "auto",
-            // Several independent tools in one round = one model call fewer.
-            parallel_tool_calls: true,
-            ...(options.reasoningEffort ? { reasoning: { effort: options.reasoningEffort } } : {}),
-            text: { format: zodTextFormat(agentOutputSchema, "keybot_answer") },
-          },
-          {
-            signal: abort.signal,
-            maxRetries: 0,
-            timeout: Math.max(1, session.deadlineAt - Date.now()),
-          },
-        ) as Promise<ParsedResponse>,
+        streamGuard
+          ? streamModelCall(client as unknown as StreamingClient, body, requestOptions, streamGuard.push)
+          : (client.responses.parse(body, requestOptions) as Promise<ParsedResponse>),
         session,
         abort,
       )) as ParsedResponse;
@@ -160,18 +225,28 @@ export async function agentNode(
         const draft = response.output_parsed;
 
         if (!draft) {
+          resetStreamedText(session, emit);
           return { fallback: { kind: "error", error: "OpenAI returned no parsed Keybot answer." } };
         }
+
+        // Release the last sentence (checked). The guard node still checks
+        // the whole answer, as before streaming.
+        streamGuard?.finish(draft.answer);
 
         // Kept in the conversation so a retry can see what was rejected.
         session.input.push({ role: "assistant", content: draft.answer });
         return { draft, retryReason: null };
       }
 
+      // Text before tool calls is not the answer: take it back.
+      resetStreamedText(session, emit);
       rounds += 1;
       session.toolRounds += 1;
 
       for (const call of calls) {
+        const status = toolStatus[call.name ?? ""];
+        if (status) emit?.({ type: "status", text: status });
+
         const callId = call.call_id ?? `call_${session.toolRounds}`;
         const output = await runAgentTool(call.name ?? "", call.arguments ?? "{}", {
           catalog: session.catalog,
@@ -188,6 +263,7 @@ export async function agentNode(
     }
   } catch (error) {
     const message = error instanceof AgentDeadlineError ? error.message : formatOpenAIError(error);
+    resetStreamedText(session, emit);
 
     // Builds were already found and shown (validated by the engine), but Meg
     // ran out of time before writing her reply (DEV run 1, m080). Keep the
