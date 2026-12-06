@@ -82,11 +82,9 @@ export async function readKeybotStream(
     while ((newline = buffer.indexOf("\n")) >= 0) {
       const line = buffer.slice(0, newline);
       buffer = buffer.slice(newline + 1);
+      // The server closes the stream right after `done`.
       const result = handleLine(line);
-      if (result) {
-        void reader.cancel().catch(() => undefined);
-        return result;
-      }
+      if (result) return result;
     }
 
     if (done) {
