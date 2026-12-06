@@ -1,0 +1,55 @@
+{"p":"p02","t":"I need a quiet keyboard for the office.","s":"silent","u":"office"}
+{"p":"p02","t":"Something silent, my colleagues sit very close.","s":"silent"}
+{"p":"p02","t":"Quiet keyboard for work, below RM500.","s":"silent","u":"office","b":500}
+{"p":"p02","t":"Looking for a keyboard that is not noisy. Budget around 450.","s":"silent","b":450}
+{"p":"p02","t":"Office use, full size with number pad please.","u":"office","l":"full"}
+{"p":"p02","t":"I type spreadsheets all day, need numpad and quiet.","l":"full","s":"silent","u":"office"}
+{"p":"p02","t":"Can recommend a silent keyboard ah? Max 500.","s":"silent","b":500}
+{"p":"p02","t":"Keyboard for long typing hours, comfortable one.","u":"typing"}
+{"p":"p02","t":"Need one for work, white colour, not too loud.","u":"office","c":["white"],"s":"silent"}
+{"p":"p02","t":"Quiet TKL for office, around RM480.","s":"silent","l":"tkl","u":"office","b":480}
+{"p":"p02","t":"Something soft sounding, not the clicking kind.","s":"silent"}
+{"p":"p02","t":"Budget RM400 to RM500, quiet, for accounting work.","b":500,"s":"silent","u":"office"}
+{"p":"p02","t":"Is there a keyboard that makes almost no sound?","s":"silent"}
+{"p":"p02","t":"Grey keyboard for office, simple looking.","c":["grey"],"u":"office"}
+{"p":"p02","t":"Need a library-quiet keyboard, can be wireless.","s":"silent","n":"wireless"}
+{"p":"p02","t":"Work from home but my baby sleeps nearby, need quiet.","u":"office","s":"silent"}
+{"p":"p02","t":"Keyboard for data entry, full layout, under 550.","l":"full","b":550}
+{"p":"p02","t":"A quiet 75% for my office desk.","s":"silent","l":"75","u":"office"}
+{"p":"p02","t":"Please suggest a keyboard for typing emails, not noisy.","u":"typing","s":"silent"}
+{"p":"p02","t":"Don't want clacky. Office keyboard around 400.","s":"silent","u":"office","b":400}
+{"p":"p02","t":"Black, quiet, professional looking.","c":["black"],"s":"silent"}
+{"p":"p02","t":"I am new to mechanical keyboards. Need a quiet one.","bf":true,"s":"silent"}
+{"p":"p02","t":"Keyboard with numpad for office, RM450 max.","l":"full","u":"office","b":450}
+{"p":"p02","t":"Which keyboard is quietest?","s":"silent"}
+{"p":"p02","t":"Silent switches, white and grey, budget 500.","s":"silent","c":["grey","white"],"b":500}
+{"p":"p02","t":"For the office. Not flashy. Around RM350.","u":"office","b":350}
+{"p":"p02","t":"Need wireless keyboard for work laptop, quiet please.","n":"wireless","u":"office","s":"silent"}
+{"p":"p02","t":"Something comfortable to type on for 8 hours.","u":"typing"}
+{"p":"p02","t":"Hi, I want a keyboard that won't disturb people.","s":"silent"}
+{"p":"p02","t":"Quiet keyboard, beige colour if got.","s":"silent","c":["beige"]}
+{"p":"p02","t":"Low noise keyboard under five hundred ringgit.","s":"silent","b":500}
+{"p":"p02","t":"Is a 65% okay for office work? I want a quiet one.","l":"65","u":"office","s":"silent"}
+{"p":"p02","t":"Need keyboard for work, budget about RM420.","u":"office","b":420}
+{"p":"p02","t":"Typing reports daily, want something soft and quiet.","u":"typing","s":"silent"}
+{"p":"p02","t":"A quiet wired keyboard, I don't want to charge it.","s":"silent","n":"wired"}
+{"p":"p02","t":"Muted sound keyboard for open office.","s":"silent","u":"office"}
+{"p":"p02","t":"What do you have for office under RM300?","u":"office","b":300}
+{"p":"p02","t":"Quiet but still feels nice to type.","s":"silent"}
+{"p":"p02","t":"Simple white keyboard, full size.","c":["white"],"l":"full"}
+{"p":"p02","t":"I share a room, need the quietest you can do under RM600.","s":"silent","b":600}
+{"p":"p02","t":"Office keyboard please, nothing too expensive.","u":"office","cheap":true}
+{"p":"p02","t":"Silent keyboard for night typing.","s":"silent","u":"typing"}
+{"p":"p02","t":"TKL, quiet, black.","l":"tkl","s":"silent","c":["black"]}
+{"p":"p02","t":"Want something smooth and creamy, not loud, for work.","s":"creamy","u":"office"}
+{"p":"p02","t":"Keyboard for writing my thesis, quiet one, RM450.","u":"typing","s":"silent","b":450}
+{"p":"p02","t":"My boss said my keyboard too loud. Need quieter one.","s":"silent"}
+{"p":"p02","t":"Quiet keyboard, bluetooth, under RM500.","s":"silent","n":"wireless","b":500}
+{"p":"p02","t":"Office use, 75 layout, white, RM500.","u":"office","l":"75","c":["white"],"b":500}
+{"p":"p02","t":"Can I get a silent full-size keyboard?","s":"silent","l":"full"}
+{"p":"p02","t":"Need it for typing and some light gaming.","u":"mixed"}
+{"p":"p02","t":"Something not noisy and not too big.","s":"silent"}
+{"p":"p02","t":"Is RM380 enough for a quiet keyboard?","b":380,"s":"silent"}
+{"p":"p02","t":"Keyboard for programming at the office, quiet.","u":"mixed","s":"silent"}
+{"p":"p02","t":"A dampened keyboard for meetings, no clicks.","s":"silent"}
+{"p":"p02","t":"Pink and white quiet keyboard for my work desk.","c":["pink","white"],"s":"silent","u":"office"}

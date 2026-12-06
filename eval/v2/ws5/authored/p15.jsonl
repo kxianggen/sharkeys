@@ -1,0 +1,55 @@
+{"p":"p15","t":"65% gasket build with hall effect switches, under rm900","l":"65","sw":"hall_effect","b":900}
+{"p":"p15","t":"need a pcb that supports screw-in stabs, 75 layout","l":"75"}
+{"p":"p15","t":"tray mount 60 with brass plate","l":"60"}
+{"p":"p15","t":"5-pin hotswap 65, linear switches, thocky","l":"65","s":"thocky"}
+{"p":"p15","t":"looking for a south-facing tkl pcb","l":"tkl"}
+{"p":"p15","t":"magnetic switch compatible 60% kit","sw":"hall_effect","l":"60"}
+{"p":"p15","t":"gasket mount 75 with fr4 plate, creamy","l":"75","s":"creamy"}
+{"p":"p15","t":"full build: tri-mode 65, pom plate, budget 700","n":"wireless","l":"65","b":700}
+{"p":"p15","t":"want a top mount tkl, clacky, brass","l":"tkl","s":"clacky"}
+{"p":"p15","t":"which stabs fit a 65 pcb with plate mount only?","l":"65"}
+{"p":"p15","t":"hall effect 60, wired only is fine","sw":"hall_effect","l":"60","n":"wired"}
+{"p":"p15","t":"build a 75% with optical switches","l":"75","sw":"optical"}
+{"p":"p15","t":"gasket 65, silent linears, budget 600","l":"65","s":"silent","b":600}
+{"p":"p15","t":"need 3-pin compatible hotswap kit, full size","l":"full"}
+{"p":"p15","t":"o-ring mount 65 for softer typing","l":"65","u":"typing"}
+{"p":"p15","t":"pcb with magnetic switch support and 2.4g","sw":"hall_effect","n":"wireless"}
+{"p":"p15","t":"want polycarbonate plate, flexy, 65%","l":"65"}
+{"p":"p15","t":"tkl with screw-in stabilizers, thocky","l":"tkl","s":"thocky"}
+{"p":"p15","t":"aluminium 60, tray mount, rm500","l":"60","b":500}
+{"p":"p15","t":"rapid trigger 65 that is also wireless","sw":"hall_effect","l":"65","n":"wireless"}
+{"p":"p15","t":"build list: 75, gasket, creamy, under rm800","l":"75","s":"creamy","b":800}
+{"p":"p15","t":"need knob-compatible 75 pcb, wired","l":"75","n":"wired"}
+{"p":"p15","t":"flex cut pcb, 65, clacky","l":"65","s":"clacky"}
+{"p":"p15","t":"what plate goes with a gasket 65 for thock","l":"65","s":"thocky"}
+{"p":"p15","t":"want a tkl build for coding, gasket, quiet","l":"tkl","u":"programming","s":"silent"}
+{"p":"p15","t":"hotswap full size, tactiles, office","l":"full","u":"office"}
+{"p":"p15","t":"60% hall effect build for gaming under rm1000","l":"60","sw":"hall_effect","u":"gaming","b":1000}
+{"p":"p15","t":"pcb mount stabs for 65, budget build","l":"65","cheap":true}
+{"p":"p15","t":"carbon fibre plate 75, clacky","l":"75","s":"clacky"}
+{"p":"p15","t":"looking for a solderless 60 kit with brass plate","l":"60"}
+{"p":"p15","t":"tri-mode 75 pcb with gasket mount, white case","n":"wireless","l":"75","c":["white"]}
+{"p":"p15","t":"build with mx-compatible switches, 65, creamy","l":"65","s":"creamy"}
+{"p":"p15","t":"silent tactiles in a tkl, office use","s":"silent","l":"tkl","u":"office"}
+{"p":"p15","t":"full aluminium 65, fr4 plate, rm650","l":"65","b":650}
+{"p":"p15","t":"which hall effect pcb pairs with which plate? 60","sw":"hall_effect","l":"60"}
+{"p":"p15","t":"want 75 with poron foam, deep sound","l":"75","s":"thocky"}
+{"p":"p15","t":"hotswap 65 with magnetic switch support, rm 950","l":"65","sw":"hall_effect","b":950}
+{"p":"p15","t":"top mount 60, pom plate, black","l":"60","c":["black"]}
+{"p":"p15","t":"need compatible build, bluetooth, 65, grey","n":"wireless","l":"65","c":["grey"]}
+{"p":"p15","t":"screw-in stabs + gasket + 75, budget rm 750","l":"75","b":750}
+{"p":"p15","t":"want stabs that fit any pcb, clacky 60","s":"clacky","l":"60"}
+{"p":"p15","t":"build a tkl, optical, gaming","l":"tkl","sw":"optical","u":"gaming"}
+{"p":"p15","t":"65 kit with knob and wireless, creamy","l":"65","n":"wireless","s":"creamy"}
+{"p":"p15","t":"tray mount full size, quiet","l":"full","s":"silent"}
+{"p":"p15","t":"pcb + plate combo for 65 under rm300","l":"65","b":300}
+{"p":"p15","t":"want brass plate 75 for heavy thock","l":"75","s":"thocky"}
+{"p":"p15","t":"5-pin linear 60, wired, gaming","l":"60","n":"wired","u":"gaming"}
+{"p":"p15","t":"gasket mount 65, tactile, rm 600","l":"65","b":600}
+{"p":"p15","t":"hall effect full size, does it exist","sw":"hall_effect","l":"full"}
+{"p":"p15","t":"tkl with pom plate and silent switches, rm700","l":"tkl","s":"silent","b":700}
+{"p":"p15","t":"75 pcb with south facing leds, purple keycaps","l":"75","c":["purple"]}
+{"p":"p15","t":"want everything compatible, 65, thock, under 750","l":"65","s":"thocky","b":750}
+{"p":"p15","t":"pcb mount stabs, 60, for typing","l":"60","u":"typing"}
+{"p":"p15","t":"tri mode tkl, clacky, rm 650","n":"wireless","l":"tkl","s":"clacky","b":650}
+{"p":"p15","t":"hall effect 65, white, rm 1k","sw":"hall_effect","l":"65","c":["white"],"b":1000}
