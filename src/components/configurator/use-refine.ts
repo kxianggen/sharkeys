@@ -96,23 +96,24 @@ export function useRefine({
     }
   }
 
-  // v2 WS1: Meg changed the builds from chat (a "show_builds" action). Same
-  // effect as a chip: new result, a note on what changed, carousel to card 1.
-  // Every build in `nextResult` was validated by the rule engine server-side.
+  // v2 WS1: Meg changed the builds from chat. Same effect as a chip: new
+  // result, a note on what changed, carousel to card 1. `changed` is the
+  // build the note describes: the new top build (show_builds) or the one
+  // card Meg swapped a part in (replace_selected, stage c). Every build in
+  // `nextResult` was validated by the rule engine server-side.
   function applyExternalResult(
     previous: RecommendationBuild | null,
     nextResult: RecommendationResult,
+    changed: RecommendationBuild | null = nextResult.recommendations[0] ?? null,
   ) {
-    const top = nextResult.recommendations[0] ?? null;
-
-    if (!top) {
+    if (!changed) {
       return;
     }
 
     track("refine_clicked", { chip: "meg" });
     setNote(
       previous
-        ? `${describeBuildChange(previous, top)} (via Meg)`
+        ? `${describeBuildChange(previous, changed)} (via Meg)`
         : "Meg put new builds on screen.",
     );
     showResult(nextResult);
@@ -130,6 +131,11 @@ export function useRefine({
   return {
     applyExternalResult,
     clearRefineNote: () => setNote(null),
+    // v2 WS1 stage (c): a change with no new builds (Meg selected a card).
+    showExternalNote: (text: string) => {
+      track("refine_clicked", { chip: "meg" });
+      setNote(text);
+    },
     controls,
     refineVersion,
   };

@@ -1,0 +1,29 @@
+{
+  "label": "ws1-before-sim6",
+  "date": "2026-12-05",
+  "gitSha": "ca9b0ca",
+  "personas": [
+    "p01-budget-student",
+    "p02-quiet-office",
+    "p03-gamer",
+    "p04-sound-enthusiast",
+    "p05-vague-beginner",
+    "p06-gift-buyer",
+    "p07-colour-focused",
+    "p08-wireless-mac",
+    "p09-small-desk",
+    "p10-code-mixer",
+    "p11-out-of-catalogue",
+    "p12-mind-changer",
+    "p13-haggler",
+    "p14-photo-reference",
+    "p15-expert-compat"
+  ],
+  "runs": 3,
+  "maxTurns": 8,
+  "rubricVersion": "rubric-v3",
+  "simVersion": "simulator-6",
+  "simModel": "gpt-4.1-mini",
+  "appCostPerTurnAssumed": 0.002,
+  "estimatedSpendUSD": 0.7021
+}

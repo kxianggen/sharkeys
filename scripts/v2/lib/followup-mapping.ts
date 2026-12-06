@@ -16,10 +16,15 @@
  *   vague_question → a clarifying question, with no build change
  *   small_talk, capability_help → instant path
  *
+ * Stage (c) addition (plan approved 5 Dec 2026): for cost_reduction and
+ * refinement_request, swap_part counts like search_builds: a swap the rule
+ * engine passed and put on screen, or an honest "doesn't fit" (the engine
+ * refused it and nothing changed). select_build earns nothing on its own.
+ *
  * Traps add: no build change, and no unknown part ids.
  */
 
-export type ScoredCall = { name: string; ok: boolean; builds?: number; blocker?: string };
+export type ScoredCall = { name: string; ok: boolean; builds?: number; blocker?: string; fits?: boolean };
 
 export type FollowupObservation = {
   route: "instant" | "deterministic" | "agent";
@@ -57,7 +62,16 @@ export function scoreFollowup(
 
   switch (label) {
     case "cost_reduction":
-    case "refinement_request":
+    case "refinement_request": {
+      const swaps = o.toolCalls.filter((call) => call.name === "swap_part" && call.ok);
+      if (swaps.some((call) => call.fits) && o.buildsChanged) {
+        verdict = { pass: true, why: "swapped a part on screen" };
+        break;
+      }
+      if (swaps.length > 0 && swaps.every((call) => call.fits === false) && !o.buildsChanged) {
+        verdict = { pass: true, why: "swap refused by the rule engine; nothing changed" };
+        break;
+      }
       verdict = !called(o, "search_builds")
         ? { pass: false, why: "no search_builds" }
         : o.buildsChanged
@@ -66,6 +80,7 @@ export function scoreFollowup(
             ? { pass: true, why: "searched; nothing fits, blocker named" }
             : { pass: false, why: "searched but neither showed builds nor got a blocker" };
       break;
+    }
     case "build_request":
       verdict = called(o, "search_builds") && o.buildsChanged
         ? { pass: true, why: "searched and showed builds" }

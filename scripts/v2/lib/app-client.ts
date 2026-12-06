@@ -258,13 +258,48 @@ export async function sendChat(
   }
   state.chatHistory.push({ role: "assistant", content: data.answer });
 
-  // simulator-5: apply Meg's show_builds action exactly as the configurator
-  // does (useRefine.applyExternalResult): new result, card 1 selected, and the
-  // same "(via Meg)" change line under the reply.
+  // Apply Meg's action exactly as the configurator does
+  // (useConfigurator.applyMegAction), with the same "(via Meg)" change line
+  // under the reply.
+  //   simulator-5: show_builds → new result, card 1 selected.
+  //   simulator-6 (WS1 stage c): replace_selected → that card changes in
+  //   place and stays selected; select_build → that card becomes selected.
   const action = data.action;
-  const top = action?.result.recommendations[0] ?? null;
 
-  if (action && top) {
+  if (action?.type === "replace_selected" || action?.type === "select_build") {
+    const target = state.result?.recommendations[action.index];
+
+    if (state.result && target) {
+      let changeLine: string;
+      let returnedIds = data.relatedComponentIds ?? [];
+
+      if (action.type === "replace_selected") {
+        changeLine = `${describeBuildChange(target, action.build)} (via Meg)`;
+        state.result = {
+          ...state.result,
+          recommendations: state.result.recommendations.map((build, index) =>
+            index === action.index ? action.build : build,
+          ),
+        };
+        returnedIds = [...new Set([...returnedIds, ...Object.values(action.build.componentIds)])];
+      } else {
+        changeLine = `Build ${action.index + 1} selected (via Meg)`;
+      }
+
+      state.selectedIndex = action.index;
+      return {
+        text: `${data.answer}${partChips(data.relatedComponentIds)}
+[Build cards changed: ${changeLine}]`,
+        calls: [record],
+        returnedIds,
+        buildsChanged: true,
+      };
+    }
+  }
+
+  const top = action?.type === "show_builds" ? action.result.recommendations[0] ?? null : null;
+
+  if (action?.type === "show_builds" && top) {
     const base = state.result?.recommendations[state.selectedIndex] ?? null;
     const changeLine = base
       ? `${describeBuildChange(base, top)} (via Meg)`

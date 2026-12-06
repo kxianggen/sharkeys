@@ -52,6 +52,8 @@ export type KeybotTrace = {
   fallback: "guard" | "error" | null;
   usage: AgentUsage;
   shownBuilds: number;
+  // Stage (c): which change Meg made to the screen, if any.
+  screenAction: "show_builds" | "replace_selected" | "select_build" | null;
   ms: number;
 };
 

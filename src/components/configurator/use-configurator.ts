@@ -26,6 +26,7 @@ import { useClone } from "@/components/configurator/use-clone";
 import { useRefine } from "@/components/configurator/use-refine";
 import { useSaveBuild } from "@/components/configurator/use-save-build";
 import { track } from "@/lib/analytics";
+import type { KeybotAction } from "@/lib/keybot/schemas";
 import type { RecommendationsApiResponse } from "@/lib/recommendations/schemas";
 
 // All configurator state and actions. The view components only render what
@@ -367,9 +368,34 @@ export function useConfigurator({
     clone: cloneState.clone,
     refine: refine.controls,
     refineVersion: refine.refineVersion,
-    // v2 WS1: apply builds Meg put on screen from chat.
-    applyMegResult: (nextResult: RecommendationResult) =>
-      refine.applyExternalResult(selectedRecommendation, nextResult),
+    // v2 WS1: apply what Meg changed from chat. Every build in an action
+    // passed the rule engine server-side.
+    applyMegAction: (action: KeybotAction) => {
+      if (action.type === "show_builds") {
+        refine.applyExternalResult(selectedRecommendation, action.result);
+        return;
+      }
+
+      const target = result?.recommendations[action.index];
+      if (!result || !target) return;
+
+      if (action.type === "select_build") {
+        // The same as clicking the card.
+        adoptRecommendation(target);
+        refine.showExternalNote(`Build ${action.index + 1} selected (via Meg)`);
+        return;
+      }
+
+      // replace_selected: one card changes in place; the others stay.
+      const nextResult = {
+        ...result,
+        recommendations: result.recommendations.map((build, index) =>
+          index === action.index ? action.build : build,
+        ),
+      };
+      refine.applyExternalResult(target, nextResult, action.build);
+      if (action.index > 0) adoptRecommendation(action.build);
+    },
     isSubmitDisabled,
     isSubmitting,
     message,

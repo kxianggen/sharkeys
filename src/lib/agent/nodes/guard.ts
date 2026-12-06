@@ -63,9 +63,12 @@ export function buildAgentResponse(
   error?: string,
 ) {
   const shown = buildShownResult(session.ledger);
+  const change = session.ledger.screenChange;
   const related = filterRelatedIds(draft.relatedComponentIds, grounding);
-  const fallbackRelated = shown
-    ? requiredComponentCategories.map((category) => shown.recommendations[0].componentIds[category])
+  const firstBuild =
+    shown?.recommendations[0] ?? (change?.type === "replace_selected" ? change.build : undefined);
+  const fallbackRelated = firstBuild
+    ? requiredComponentCategories.map((category) => firstBuild.componentIds[category])
     : [...grounding.partIds];
 
   return keybotResponseSchema.parse({
@@ -78,6 +81,8 @@ export function buildAgentResponse(
     ...(error ? { error } : {}),
     ...(shown && session.ledger.shown
       ? { action: { type: "show_builds", result: shown, note: session.ledger.shown.note } }
-      : {}),
+      : change
+        ? { action: change }
+        : {}),
   });
 }
