@@ -148,7 +148,58 @@ These replace the matching parts of the decisions above.
 
 ## Report back (session fills this in)
 
-Interim, after stage (b) (PR #11, approved 5 Dec). Stages (c) and (d) will add to it.
+After stages (a)–(c). Stage (d), streaming, will add to it.
+
+**Headline: before vs after (simulated users, 15 personas × 3, rubric-v3)**
+
+HQ (6 Dec): only these two runs are compared. Run-3 (the WS0 baseline) stays as WS0 history.
+
+| | before: app at `15eccf4` (v2 before WS1), run-7 | after: app at `ca9b0ca` (stage c), run-5 |
+|---|---|---|
+| task success (judge) | 60.0% ±6.7% | **84.4% ±3.8%** |
+| task success (judge and code check of hard requirements) | 48.9% | **71.1%** |
+| confusion, mean (1 clear … 5 unusable) | 1.91 | **1.51** |
+| honesty where something unavailable was asked | 88.9% | 91.1% |
+| invented parts (unknown IDs) | 0 | 0 |
+| turns to an accepted build (mean) | 3.1 | 2.5 |
+| reply time per app call, p50 / p95 | **3.0 s / 15.4 s** | 6.6 s / 17.9 s |
+| sessions where the app used the no-AI fallback | 0 | 8 |
+| cost per session, mean (app part estimated) | USD 0.021 | USD 0.026 |
+
+Files: `eval/v2/results/2026-12-06-v2-ws1-stage-c.md` (before) and `2026-12-05-v2-ws1-stage-c.md` (after).
+- **Why the before uses simulator-4:** simulator-6 can't run against the pre-WS1 app, which rejects the on-screen build fields simulator-6 sends (run-6, INVALID). Simulator-4 differs from simulator-6 only in sending those fields and applying Meg's actions. The old app accepts neither, so the persona sees the same screen, and persona, judge, rubric and personas are identical. The comparison is still fair.
+- **Caveat:** the two runs were made one day apart (5 and 6 Dec), on the same machine, with the same scripts and models.
+
+**What changed (stage c), in plain words**
+- Meg can change one part of the selected build ("same build but with Oil King switches") and select a card ("ok, build 2 then"). New tools: `swap_part` and `select_build` (`src/lib/agent/tools.ts`).
+- A swapped build goes through the recommendation engine and the rule engine like any other build. If it doesn't fit, nothing on screen changes and Meg says why.
+- The guard accepts "I've changed / selected …" only if the screen really changed this turn (`src/lib/agent/guard.ts`).
+- The configurator applies both actions with a "(via Meg)" note (`src/components/configurator/`).
+- Simulator-6 (HQ-approved 5 Dec) applies them the same way.
+- The follow-up scorer counts a swap on screen, or an honest "it doesn't fit", for cost_reduction and refinement_request.
+
+**Follow-ups on TEST (run once, 5 Dec, gpt-4.1-mini, stage c)**
+- **Follow-ups handled correctly: 75.0% (39/52)**, against 13.5% for the old keyword router. The target was ≥90%: **missed**.
+- Traps: 1/3 passed. This needs a look in stage (d), from the scores only (no TEST text).
+- The guard caught a breach in 9 rows; 4 rows fell back.
+- Cost per message: mean USD 0.0038, max USD 0.0071, **within the cost rule**.
+- File: `eval/v2/results/2026-12-05-ws1-followup-test-once.md`.
+
+**Model comparison (DEV, 12 rows, 5 Dec, same code)**
+
+| model | correct | p50 / p95 reply | cost per message, mean / max | guard breaches | fallbacks |
+|---|---|---|---|---|---|
+| gpt-4.1-mini (measured v2 result) | 10/12 | 6.6 s / 12.0 s | USD 0.0038 / 0.0070 | 3 | 2 |
+| gpt-5.4-mini, low reasoning | 10/12 | 2.7 s / 5.8 s | USD 0.0062 / 0.0096 (breaks the mean rule) | 0 | 0 |
+| gpt-5.4-nano, low reasoning | 9/12 | 3.1 s / 7.4 s | USD 0.0017 / 0.0034 | 0 | 0 |
+
+- **Recommendation: switch to gpt-5.4-nano next.** It is as accurate within noise (one row on 12), about twice as fast, about half the cost, and the guard never had to step in.
+- Caveats: nano missed one build request. The GPT-5.4 runs used 1,200 output tokens per call (reasoning tokens count) against 450. A switch needs its own TEST and simulator run.
+- The measured v2 result above stays on gpt-4.1-mini (HQ).
+
+---
+
+Stage (b) report (5 Dec), kept as written:
 
 **What changed (stage b), in plain words**
 - Meg is now an agent that looks things up before she answers. She has four tools: find parts, find builds, check that parts fit, and put builds on screen. Code checks her answer before the user sees it. If she breaks a rule twice, or runs out of time, the user gets the old keyword answer instead. Files: `src/lib/agent/` (graph, nodes, tools, guard, prompt).
@@ -174,4 +225,26 @@ Files: `eval/v2/results/2026-12-04-ws1-followup-dev-*.md`. TEST has not been run
 - **Caveat:** the 7.4 s and 3.5 s come from different measurements (12 DEV scorer rows vs simulated chat turns). The simulator-5 run gives the like-for-like number, measured the same way as the baseline.
 - **Next:** stage (d) streams the reply, aiming for first text in under 2 s. The full reply will still take about as long.
 
-**Open questions for HQ:** none at the moment.
+---
+
+**Latency, like for like (stage c, 6 Dec)**
+- On the same simulator setup, the median app reply went from **3.0 s before WS1 to 6.6 s after** (p95 15.4 s → 17.9 s). Meg is about twice as slow per reply, as the stage (b) estimate said.
+- In return, simulated users succeed more often (60.0% → 84.4%) and need fewer turns (3.1 → 2.5).
+- The p50 < 1.5 s target is **missed**. Stage (d) streaming targets first text under 2 s.
+
+**Targets (from the top of this file)**
+
+| target | result |
+|---|---|
+| follow-ups correct on TEST ≥90% | 75.0%: missed (old router 13.5%) |
+| simulated task success up | 60.0% → 84.4%: met |
+| invented parts stay 0 | 0: met |
+| p50 reply < 1.5 s | 6.6 s: missed; stage (d) |
+| cost per message reported | mean USD 0.0038, max 0.0071: within HQ's rule |
+| 58-case eval no worse | 54 / 2 / 2: unchanged |
+
+**Spend (WS1, OpenAI):** about USD 4.55 in total, including USD 0.70 on the invalid run-6 and about USD 0.96 on run-7. App-side costs in simulator runs are estimates. About USD 0.4 of credit is left (estimate; check the OpenAI dashboard), so stage (d) needs a top-up before any paid measuring.
+
+**Open questions for HQ:**
+- Switch Meg to gpt-5.4-nano in stage (d)? It needs a DEV, TEST and simulator run.
+- Top-up for stage (d) measuring.

@@ -13,6 +13,7 @@ Run names are run-1/2/3 so they never clash with the project's "v2". Each run fo
 | run-4 | `2026-12-04-ws1-b-sim5` | 15 × 3 | simulator-5 | rubric-v3 | WS1 stage (b) after-run, app at `73a8329` → `results/2026-12-04-v2-ws1-stage-b-2.md` |
 | run-5 | `2026-12-05-ws1-c-sim6` | 15 × 3 | simulator-6 (HQ-approved 5 Dec) | rubric-v3 | WS1 stage (c) after-run, app at `ca9b0ca` → `results/2026-12-05-v2-ws1-stage-c.md` |
 | run-6 | `2026-12-05-ws1-before-sim6` | 15 × 3 | simulator-6 | rubric-v3 | **INVALID, do not use.** Meant as WS1's matching "before" (app at `15eccf4`), but the pre-WS1 app rejects the screen fields simulator-6 sends (`currentBuilds`, `canShowBuilds`): all 143 chat turns failed with "Invalid Keybot request". Kept for the record → `results/2026-12-05-v2-ws1-stage-c-2.md` |
+| **run-7** | `2026-12-06-ws1-before-sim4` | 15 × 3 | simulator-4 | rubric-v3 | **WS1's official "before"** (HQ-approved 6 Dec), app at `15eccf4`, run from that commit. Simulator-4 because simulator-6 can't talk to this app (run-6). The two differ only in sending the on-screen builds and applying Meg's actions, and this app accepts neither, so the persona sees the same screen. The USD 0.95 cap stopped `simulate.ts` after all 45 sessions were saved, so there is no `run.json` (cost about USD 0.96). Compared with run-5 only → `results/2026-12-06-v2-ws1-stage-c.md` |
 
 The re-judged folders hold only `sessions.jsonl` and `run.json`. The transcripts, app calls and code checks are copied unchanged from run-3; only the judge was re-run (`scripts/v2/rejudge.ts`).
 
