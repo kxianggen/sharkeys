@@ -43,13 +43,19 @@ const GPT_LATENCY_FYP = { p50: 1596, p95: 2220, source: "evidence/figures-manife
 /** USD per 1M tokens: OpenAI list prices (gpt-4.1-mini also in scripts/v2/lib/pricing.ts). */
 const API_PRICES = { "gpt-4o-mini": { input: 0.15, output: 0.6 }, "gpt-4.1-mini": { input: 0.4, output: 1.6 } };
 
-type Prediction = { id: string; raw: string; ms: number; promptTokens: number | null; outputTokens: number | null };
+type Prediction = {
+  id: string; raw: string; ms: number; promptTokens: number | null; outputTokens: number | null;
+  /** API contenders only (run-openai.ts). */
+  cachedTokens?: number; source?: string;
+};
+const isApi = (label: string) => label.startsWith("gpt-");
 
 async function main() {
   const { extractKeyboardIntent } = await import("@/lib/ai");
   const { loadMessySet } = await import("../lib/messy-set");
   const { pct, ratio, percentile, mean } = await import("../lib/stats");
   const { scoreIntent, parseReply, FIELDS } = await import("./lib/intent-score");
+  const { PRICES_PER_MTOK } = await import("../lib/pricing");
 
   const rows = loadMessySet().filter((r) => r.split === "test" && r.entryPoint === "search");
   const watts = Number(args.watts);
@@ -76,9 +82,11 @@ async function main() {
     p50: "<1 ms", p95: "<1 ms", cost: "USD 0", training: "none",
   });
 
-  // Token sizes for the API cost estimate: taken from the local runs below
-  // (Qwen tokenizer, same prompt + JSON keys), so they are an estimate.
+  // Token sizes for the cited gpt-4o-mini cost: measured from a live API
+  // contender when there is one (same production request), otherwise taken
+  // from the local runs (Qwen tokenizer, so only an estimate).
   let estIn: number | null = null, estOut: number | null = null;
+  let tokenSource = "counted by the Qwen tokenizer on the WS5 prompt, so an estimate";
   const local: Array<{ name: string; preds: Prediction[] }> = [];
   for (const spec of args.contender ?? []) {
     const [name, label] = spec.split("=");
@@ -86,10 +94,17 @@ async function main() {
     if (!existsSync(file)) throw new Error(`missing ${file}`);
     const preds = readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as Prediction);
     local.push({ name, preds });
-    estIn ??= mean(preds.map((p) => p.promptTokens ?? 0));
-    if (label.includes("lora")) estOut = mean(preds.map((p) => p.outputTokens ?? 0));
+    if (isApi(label)) {
+      estIn = mean(preds.map((p) => p.promptTokens ?? 0));
+      estOut = mean(preds.map((p) => p.outputTokens ?? 0));
+      tokenSource = `measured by the OpenAI API on the live ${label} run (same production request)`;
+    }
   }
-  estOut ??= local.length ? mean(local[0].preds.map((p) => p.outputTokens ?? 0)) : null;
+  if (estIn === null && local.length) {
+    const lora = local.find((l) => l.name.includes("LoRA")) ?? local[0];
+    estIn = mean(local[0].preds.map((p) => p.promptTokens ?? 0));
+    estOut = mean(lora.preds.map((p) => p.outputTokens ?? 0));
+  }
 
   const apiCost = (m: keyof typeof API_PRICES) =>
     estIn !== null && estOut !== null
@@ -104,7 +119,11 @@ async function main() {
     falseAdd: pct(GPT_4O_MINI_WS0.falseAdd), overall: pct(GPT_4O_MINI_WS0.overall), rowsAllOk: pct(GPT_4O_MINI_WS0.rowsAllOk),
     strict: "100% (forced by API)", usable: "100%", schema: "100% (forced by API)",
     p50: `~${GPT_LATENCY_FYP.p50} ms*`, p95: `~${GPT_LATENCY_FYP.p95} ms*`,
-    cost: c4o === null ? "n/a" : `~USD ${c4o.toFixed(3)} (gpt-4.1-mini: ~USD ${c41!.toFixed(3)})`,
+    cost:
+      c4o === null
+        ? "n/a"
+        : `~USD ${c4o.toFixed(3)}` +
+          (local.some((l) => l.name.startsWith("gpt-4.1")) ? "" : ` (gpt-4.1-mini: ~USD ${c41!.toFixed(3)})`),
     training: "none",
   });
 
@@ -121,6 +140,24 @@ async function main() {
     const ms = preds.map((p) => p.ms);
     const kwhPer1k = (watts * (mean(ms)! / 1000) * 1000) / 3_600_000;
     const label = (args.contender ?? []).find((c) => c.startsWith(name + "="))!.split("=")[1];
+    if (isApi(label)) {
+      // Live API contender: parsed by the production code, so JSON validity is
+      // forced by structured output. Cost from the measured tokens.
+      const p = PRICES_PER_MTOK[label.replace(/-raw$/, "") as keyof typeof PRICES_PER_MTOK];
+      const per = preds.map((x) => {
+        const cached = x.cachedTokens ?? 0;
+        return ((x.promptTokens! - cached) * p.input + cached * p.cachedInput + x.outputTokens! * p.output) / 1e6;
+      });
+      const fallbacks = preds.filter((x) => x.source !== "openai").length;
+      cols.push({
+        name, stated: pct(s.stated), fields: fieldPct(s), falseAdd: pct(s.falseAdd), overall: pct(s.overall),
+        rowsAllOk: pct(ratio(s.rowsAllOk, s.rows)), strict: "100% (forced by API)", usable: "100%",
+        schema: `100% (forced by API)${fallbacks ? `; ${fallbacks} fell back to keywords` : ""}`,
+        p50: `${percentile(ms, 50)} ms`, p95: `${percentile(ms, 95)} ms`,
+        cost: `USD ${(1000 * mean(per)!).toFixed(3)} (measured)`, training: "none",
+      });
+      continue;
+    }
     cols.push({
       name, stated: pct(s.stated), fields: fieldPct(s), falseAdd: pct(s.falseAdd), overall: pct(s.overall),
       rowsAllOk: pct(ratio(s.rowsAllOk, s.rows)), strict: pct(s.strictJsonRate), usable: pct(s.usableJsonRate),
@@ -158,9 +195,10 @@ async function main() {
     "",
     "**Read with care**",
     "",
-    `- gpt-4o-mini numbers are **cited, not re-run** (WS5 budget USD 0): ${GPT_4O_MINI_WS0.source}, 27 Nov, WS0 code, raw message. Its JSON rates are 100% because OpenAI's structured output forces the schema. WS5 brief named gpt-4.1-mini; it was not measured.`,
-    `- \\* gpt reply time is the FYP benchmark of the same call, ${GPT_LATENCY_FYP.source}, **not a same-run, same-machine measurement**. Local times are this run on an RTX 3070, model already loaded, temperature 0, one request at a time.`,
-    `- API cost uses ~${estIn?.toFixed(0)} input and ~${estOut?.toFixed(0)} output tokens per request (counted by the Qwen tokenizer on the WS5 prompt, so an estimate) at list prices (USD per 1M tokens: gpt-4o-mini 0.15 / 0.60, gpt-4.1-mini 0.40 / 1.60). Local cost counts only electricity (${watts} W at USD ${usdPerKwh}/kWh), not buying or renting the GPU.`,
+    `- gpt-4o-mini numbers are **cited, not re-run**, from ${GPT_4O_MINI_WS0.source}, 27 Nov, WS0 code, raw message. Its JSON rates are 100% because OpenAI's structured output forces the schema.`,
+    `- \\* gpt-4o-mini reply time is the FYP benchmark of the same call, ${GPT_LATENCY_FYP.source}, **not a same-run, same-machine measurement**. Local times are this run on an RTX 3070, model already loaded, temperature 0, one request at a time. A live gpt-4.1-mini column, if present, was timed from this machine on the same day and includes the network round trip to OpenAI.`,
+    "- gpt-4.1-mini columns (if present) are LIVE, run by `scripts/v2/ws5/run-openai.ts` through the production `extractKeyboardIntent` (same prompt, structured output). \"Production path\" includes WS1's wording clean-up, which changes 2 of the 48 TEST rows (m003, m035); \"raw message\" re-sends those 2 rows uncleaned, matching how gpt-4o-mini (WS0) and the Qwen models were run.",
+    `- API cost uses ~${estIn?.toFixed(0)} input and ~${estOut?.toFixed(0)} output tokens per request (${tokenSource}) at list prices (USD per 1M tokens: gpt-4o-mini 0.15 / 0.60, gpt-4.1-mini 0.40 / 1.60). Local cost counts only electricity (${watts} W at USD ${usdPerKwh}/kWh), not buying or renting the GPU.`,
     "- Every local model gets the raw message and the same system prompt (`eval/v2/ws5/system-prompt.txt`: the production \"structured\" prompt plus the JSON keys). No forced-JSON mode.",
     "- useCase: the WS0 labels and the production prompt disagree (the prompt maps typing/coding to \"office\"; the labels keep typing and programming). The LoRA model learned the label rules from its training data, so part of any useCase gain is that, not general skill.",
     "- 48 rows is a small exam: one row is about 2 points of \"rows with every field right\", and each stated field has 5–18 examples.",

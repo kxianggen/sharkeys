@@ -10,7 +10,7 @@ Can a small open model, fine-tuned with LoRA, do Sharkeys' intent extraction as 
 | `spot-check.md` | 30 random rows for Jayson's review; rejected ids go in `rejected.json`. **Reviewed 6 Dec: all 30 OK**, none rejected | same |
 | `system-prompt.txt` | the ONE system prompt for every Qwen contender, in training and at test time | `scripts/v2/ws5/export-prompt.ts` |
 | `training/<run>-*.json/png` | loss log, loss curve, run summary (time, VRAM, settings, adapter sha256) | `ml/ws5/train_lora.ipynb` |
-| `predictions/<label>-test.jsonl` | each local model's raw reply, time and token counts on the 48 TEST search rows | `scripts/v2/ws5/run-ollama.ts` |
+| `predictions/<label>-test.jsonl` | each model's raw reply, time and token counts on the 48 TEST search rows | `scripts/v2/ws5/run-ollama.ts` (local), `scripts/v2/ws5/run-openai.ts` (gpt-4.1-mini, PAID) |
 
 ## Rules
 
