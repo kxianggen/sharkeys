@@ -11,6 +11,8 @@ Run names are run-1/2/3 so they never clash with the project's "v2". Each run fo
 | run-3 re-judged | `2026-11-27-baseline-rubric-v2` | same sessions | simulator-3 | rubric-v2 | history: 66.7% agreement, below the bar |
 | **run-3 re-judged** | `2026-11-27-baseline-rubric-v3` | same sessions | simulator-3 | **rubric-v3** | **canonical baseline** → `2026-11-27-v2-ws0-foundation-2.md` |
 | run-4 | `2026-12-04-ws1-b-sim5` | 15 × 3 | simulator-5 | rubric-v3 | WS1 stage (b) after-run, app at `73a8329` → `results/2026-12-04-v2-ws1-stage-b-2.md` |
+| run-5 | `2026-12-05-ws1-c-sim6` | 15 × 3 | simulator-6 (HQ-approved 5 Dec) | rubric-v3 | WS1 stage (c) after-run, app at `ca9b0ca` → `results/2026-12-05-v2-ws1-stage-c.md` |
+| run-6 | `2026-12-05-ws1-before-sim6` | 15 × 3 | simulator-6 | rubric-v3 | **INVALID, do not use.** Meant as WS1's matching "before" (app at `15eccf4`), but the pre-WS1 app rejects the screen fields simulator-6 sends (`currentBuilds`, `canShowBuilds`): all 143 chat turns failed with "Invalid Keybot request". Kept for the record → `results/2026-12-05-v2-ws1-stage-c-2.md` |
 
 The re-judged folders hold only `sessions.jsonl` and `run.json`. The transcripts, app calls and code checks are copied unchanged from run-3; only the judge was re-run (`scripts/v2/rejudge.ts`).
 
