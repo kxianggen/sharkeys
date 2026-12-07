@@ -70,3 +70,6 @@ ci-eval-summary.md
 scripts/catalog/.cache/
 # v2 WS2: full vendor product text stays local (public repo; safeguard: do not republish vendor descriptions)
 scripts/catalog/batches/*/candidates.json
+
+# v2 WS5: Unsloth writes a generated kernel cache next to the notebook it runs
+unsloth_compiled_cache/
