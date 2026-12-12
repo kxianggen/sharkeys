@@ -84,6 +84,9 @@ export const intentExtractionSourceSchema = z.enum([
   "openai",
   "fallback_missing_api_key",
   "fallback_error",
+  // No text was interpreted: the intent was built by code (a cloned build, or
+  // Meg's structured search). Carries no missing-key banner and no AI claim.
+  "structured",
 ]);
 
 export const componentCandidateIdsByCategorySchema = z

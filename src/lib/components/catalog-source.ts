@@ -76,10 +76,56 @@ export async function loadCatalogComponents(
   }
 }
 
-export async function getCatalogComponents(options?: CatalogLoadOptions) {
-  const result = await loadCatalogComponents(options);
+/**
+ * v2 WS1: in-memory catalogue cache (one per server instance).
+ *
+ * - Only calls with no options are cached; explicit env or client options
+ *   (tests, scripts) always load fresh.
+ * - Only a successful Supabase load is cached. A seed fallback is not, so a
+ *   paused or failing database is retried on the very next request.
+ * - `/api/health` calls `loadCatalogComponents` directly and is never cached,
+ *   so the keep-alive still reaches the database.
+ * - Catalogue imports show up within CATALOG_CACHE_TTL_MS.
+ */
+export const CATALOG_CACHE_TTL_MS = 10 * 60 * 1000;
 
-  return result.components;
+let catalogCache: { components: KeyboardComponent[]; expiresAt: number } | null = null;
+let catalogLoadInFlight: Promise<CatalogLoadResult> | null = null;
+
+export function clearCatalogCache() {
+  catalogCache = null;
+  catalogLoadInFlight = null;
+}
+
+export async function getCatalogComponents(options?: CatalogLoadOptions) {
+  if (options) {
+    return (await loadCatalogComponents(options)).components;
+  }
+
+  if (catalogCache && catalogCache.expiresAt > Date.now()) {
+    return [...catalogCache.components];
+  }
+
+  // Requests that arrive together share one database round trip.
+  catalogLoadInFlight ??= loadCatalogComponents();
+  const load = catalogLoadInFlight;
+
+  try {
+    const result = await load;
+
+    if (result.source === "supabase" && catalogLoadInFlight === load) {
+      catalogCache = {
+        components: result.components,
+        expiresAt: Date.now() + CATALOG_CACHE_TTL_MS,
+      };
+    }
+
+    return [...result.components];
+  } finally {
+    if (catalogLoadInFlight === load) {
+      catalogLoadInFlight = null;
+    }
+  }
 }
 
 export async function listCatalogComponents(options?: CatalogLoadOptions) {

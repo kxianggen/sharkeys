@@ -32,17 +32,31 @@ import {
 import { normalizeBudgetForCatalogPricing } from "@/lib/pricing";
 
 import {
+  applyHardConstraints,
+  deriveConstraintsFromMessage,
+  hardConstraintKeys,
+  withoutConstraint,
+  type HardConstraintKey,
+  type HardConstraints,
+} from "./constraints";
+import {
   recommendationResultSchema,
+  type ClosestOverBudget,
+  type RecommendationBlocker,
   type RecommendationComponentIds,
   type RecommendationComponents,
   type RecommendationResult,
   type RecommendationsRequest,
+  type RefineRecommendationsRequest,
   type ValidatedRecommendationBuild,
 } from "./schemas";
 
 type GenerateRecommendationsOptions = {
   extraction?: IntentExtractionResult;
   catalogComponents?: readonly KeyboardComponent[];
+  // Hard constraints (filters). The message path derives them from the text
+  // when not given; the refine path has none unless a caller (Meg) passes them.
+  constraints?: HardConstraints;
   maxRecommendations?: number;
   explanationClient?: OpenAIRecommendationClient;
   explanationModel?: string;
@@ -51,6 +65,17 @@ type GenerateRecommendationsOptions = {
 
 type OpenAIRecommendationClient = Pick<OpenAI, "responses">;
 
+// Ranking switches set only by the refine route. Every default keeps the
+// original ranking, so the message path ranks exactly as before.
+type RankingOptions = {
+  // "More premium": favour builds that use more of the raised ceiling.
+  preferHigherSpend?: boolean;
+  // "Cheaper": strictly the priciest build under the ceiling first, i.e. the
+  // next step down. A score nudge cannot guarantee that (close prices round
+  // to the same points), so price decides and the score only breaks ties.
+  nextStepDown?: boolean;
+};
+
 type AssemblyResult = {
   recommendations: ValidatedRecommendationBuild[];
   rejectedBuildCount: number;
@@ -58,7 +83,7 @@ type AssemblyResult = {
   // Cheapest build that passed every compatibility rule and was rejected ONLY
   // for price. "No build found" is unhelpful when the honest answer is "your
   // budget is RM39 short".
-  cheapestOverBudget: PriceEstimate | null;
+  cheapestOverBudget: (PriceEstimate & { componentIds: RecommendationComponentIds }) | null;
 };
 
 // Assembly must be able to enumerate the full prepared candidate space
@@ -101,24 +126,29 @@ export async function generateRecommendationsFromMessage(
     options.extraction ?? (await extractKeyboardIntent({ message: request.message }));
   const catalogComponents =
     options.catalogComponents ?? (await getCatalogComponents());
+  const constraints =
+    options.constraints ??
+    deriveConstraintsFromMessage(request.message, catalogComponents);
+  const constrainedCatalog = applyHardConstraints(catalogComponents, constraints);
 
   // Use async path so semantic search can augment switch candidates when
   // soundProfile is absent but constraints contain descriptive language.
   const preparation = await prepareIntentMatchesAsync(
     extraction.intent,
-    catalogComponents,
+    constrainedCatalog,
   );
 
   // A kit anchor narrows the candidate space before assembly; it never touches
   // validation, so anchored builds pass the same rule engine as any other.
   const anchoredPreparation = request.kitId
-    ? anchorPreparationToKit(preparation, request.kitId, catalogComponents)
+    ? anchorPreparationToKit(preparation, request.kitId, constrainedCatalog)
     : preparation;
 
   const deterministicResult = createRecommendationResult(extraction, {
-    catalogComponents,
+    catalogComponents: constrainedCatalog,
     preparation: anchoredPreparation,
     maxRecommendations: options.maxRecommendations,
+    blockerContext: { catalog: catalogComponents, constraints, kitId: request.kitId },
   });
 
   return enhanceRecommendationResultWithOpenAI(deterministicResult, {
@@ -126,6 +156,50 @@ export async function generateRecommendationsFromMessage(
     model: options.explanationModel,
     maxOutputTokens: options.explanationMaxOutputTokens,
   });
+}
+
+/**
+ * Refine path (v2 WS4 chips): re-runs recommendations from an intent that a
+ * chip has already edited. Deliberately makes NO OpenAI call of any kind:
+ * no intent extraction (the intent is given), no semantic switch search (the
+ * sync matcher is used), and no explanation rewrite. Assembly and the rule
+ * engine are the same as the message path, so every returned build is still
+ * validated.
+ */
+export async function generateRecommendationsFromIntent(
+  request: RefineRecommendationsRequest,
+  options: Pick<
+    GenerateRecommendationsOptions,
+    "catalogComponents" | "maxRecommendations" | "constraints"
+  > = {},
+): Promise<RecommendationResult> {
+  const catalogComponents =
+    options.catalogComponents ?? (await getCatalogComponents());
+  const constrainedCatalog = applyHardConstraints(
+    catalogComponents,
+    options.constraints,
+  );
+  const preparation = prepareIntentMatches(request.intent, constrainedCatalog);
+
+  return createRecommendationResult(
+    { intent: request.intent, source: request.source },
+    {
+      catalogComponents: constrainedCatalog,
+      preparation: request.kitId
+        ? anchorPreparationToKit(preparation, request.kitId, constrainedCatalog)
+        : preparation,
+      maxRecommendations: options.maxRecommendations,
+      ranking: {
+        preferHigherSpend: request.chip === "premium",
+        nextStepDown: request.chip === "cheaper",
+      },
+      blockerContext: {
+        catalog: catalogComponents,
+        constraints: options.constraints,
+        kitId: request.kitId,
+      },
+    },
+  );
 }
 
 // Categories that structurally belong to a kit (metadata.kitLock). Switches
@@ -204,6 +278,10 @@ export function createRecommendationResult(
     catalogComponents?: readonly KeyboardComponent[];
     preparation?: IntentPreparation;
     maxRecommendations?: number;
+    ranking?: RankingOptions;
+    // What the catalogue looked like BEFORE hard constraints, so an empty
+    // result can say which constraint emptied it.
+    blockerContext?: BlockerContext;
   } = {},
 ): RecommendationResult {
   const catalogComponents = options.catalogComponents;
@@ -215,8 +293,20 @@ export function createRecommendationResult(
     candidateComponentIds: preparation.candidateComponentIds,
     catalogComponents,
     maxRecommendations: options.maxRecommendations,
+    ranking: options.ranking,
   });
-  const clarificationPrompt = buildClarificationPrompt(extraction.intent, assembly);
+  const noBuild = assembly.recommendations.length === 0;
+  const blocker = noBuild
+    ? findBlocker(extraction.intent, assembly, options.blockerContext)
+    : undefined;
+  const clarificationPrompt = buildClarificationPrompt(
+    extraction.intent,
+    assembly,
+    blocker,
+  );
+  const closestOverBudget = noBuild
+    ? toClosestOverBudget(extraction.intent, assembly.cheapestOverBudget)
+    : undefined;
 
   return recommendationResultSchema.parse({
     intent: extraction.intent,
@@ -225,10 +315,121 @@ export function createRecommendationResult(
     candidateComponentIds: preparation.candidateComponentIds,
     recommendations: assembly.recommendations,
     warnings: collectWarnings(assembly.recommendations),
-    explanations: buildResultExplanations(assembly, extraction.intent),
+    explanations: buildResultExplanations(assembly, extraction.intent, blocker),
     clarificationPrompt,
+    ...(blocker ? { blocker } : {}),
+    ...(closestOverBudget ? { closestOverBudget } : {}),
     error: extraction.error,
   });
+}
+
+type BlockerContext = {
+  catalog: readonly KeyboardComponent[];
+  constraints?: HardConstraints;
+  kitId?: string;
+};
+
+function assemblesAnyBuild(
+  intent: ExtractedKeyboardIntent,
+  context: BlockerContext,
+  constraints: HardConstraints,
+) {
+  const catalog = applyHardConstraints(context.catalog, constraints);
+  const preparation = prepareIntentMatches(intent, catalog);
+  const anchored = context.kitId
+    ? anchorPreparationToKit(preparation, context.kitId, catalog)
+    : preparation;
+
+  return (
+    buildValidatedRecommendations({
+      intent,
+      candidateComponentIds: anchored.candidateComponentIds,
+      catalogComponents: catalog,
+      maxRecommendations: 1,
+    }).recommendations.length > 0
+  );
+}
+
+const constraintBlockerKind: Record<HardConstraintKey, RecommendationBlocker["kind"]> = {
+  includePartIds: "named_part",
+  excludePartIds: "excluded_part",
+  connection: "connection",
+  keycapColours: "colour",
+};
+
+function partNames(ids: readonly string[], catalog: readonly KeyboardComponent[]) {
+  return ids
+    .map((id) => catalog.find((component) => component.id === id)?.name ?? id)
+    .join(", ");
+}
+
+function constraintBlockerMessage(
+  key: HardConstraintKey,
+  constraints: HardConstraints,
+  catalog: readonly KeyboardComponent[],
+) {
+  switch (key) {
+    case "includePartIds":
+      return `No complete build that meets your other preferences can use ${partNames(constraints.includePartIds ?? [], catalog)}.`;
+    case "excludePartIds":
+      return `Every build that fits uses ${partNames(constraints.excludePartIds ?? [], catalog)}, which you asked to leave out.`;
+    case "connection":
+      return `None of the boards that fit this request are ${constraints.connection}.`;
+    case "keycapColours":
+      return `No keycap set tagged ${(constraints.keycapColours ?? []).join(" or ")} fits this build.`;
+  }
+}
+
+/**
+ * Which requirement emptied the result (findings #1-#3). A hard constraint is
+ * the blocker when dropping just that one constraint lets a build through.
+ * Otherwise budget, then the engine's own diagnostics.
+ */
+function findBlocker(
+  intent: ExtractedKeyboardIntent,
+  assembly: AssemblyResult,
+  context: BlockerContext | undefined,
+): RecommendationBlocker {
+  const constraints = context?.constraints;
+
+  if (context && constraints) {
+    for (const key of hardConstraintKeys) {
+      if (constraints[key] === undefined) continue;
+
+      if (assemblesAnyBuild(intent, context, withoutConstraint(constraints, key))) {
+        return {
+          kind: constraintBlockerKind[key],
+          message: constraintBlockerMessage(key, constraints, context.catalog),
+        };
+      }
+    }
+  }
+
+  const nearMiss = buildBudgetNearMiss(intent, assembly.cheapestOverBudget);
+
+  if (nearMiss) {
+    return { kind: "budget", message: nearMiss };
+  }
+
+  return buildNoBuildBlockers(intent, assembly.rejectionExplanations)[0]!;
+}
+
+function toClosestOverBudget(
+  intent: ExtractedKeyboardIntent,
+  cheapest: AssemblyResult["cheapestOverBudget"],
+): ClosestOverBudget | undefined {
+  const catalogBudget = normalizeBudgetForCatalogPricing(intent.budget);
+
+  if (!cheapest || !catalogBudget || cheapest.currency !== catalogBudget.currency) {
+    return undefined;
+  }
+
+  return {
+    componentIds: cheapest.componentIds,
+    estimatedPrice: cheapest.amount,
+    currency: cheapest.currency,
+    overBy: Number(Math.max(0, cheapest.amount - catalogBudget.amount).toFixed(2)),
+  };
 }
 
 export function buildValidatedRecommendations({
@@ -236,11 +437,13 @@ export function buildValidatedRecommendations({
   candidateComponentIds,
   catalogComponents,
   maxRecommendations = defaultMaxRecommendations,
+  ranking = {},
 }: {
   intent: ExtractedKeyboardIntent;
   candidateComponentIds: ComponentCandidateIdsByCategory;
   catalogComponents?: readonly KeyboardComponent[];
   maxRecommendations?: number;
+  ranking?: RankingOptions;
 }): AssemblyResult {
   const candidateSets = getCandidateSets(candidateComponentIds);
   const missingCandidateCategories = requiredComponentCategories.filter(
@@ -264,7 +467,7 @@ export function buildValidatedRecommendations({
   const rejectionReasons = new Set<string>();
   let rejectedBuildCount = 0;
   let attempts = 0;
-  let cheapestOverBudget: PriceEstimate | null = null;
+  let cheapestOverBudget: AssemblyResult["cheapestOverBudget"] = null;
 
   for (const componentIds of enumerateBuildSelections(candidateSets)) {
     if (attempts >= maxAssemblyAttempts) {
@@ -318,6 +521,7 @@ export function buildValidatedRecommendations({
         cheapestOverBudget = {
           amount: recommendation.estimatedPrice,
           currency: recommendation.estimatedPriceCurrency,
+          componentIds: recommendation.componentIds,
         };
       }
 
@@ -330,7 +534,7 @@ export function buildValidatedRecommendations({
   return {
     recommendations: diversifyByCase(
       recommendations.sort((left, right) =>
-        compareRecommendations(left, right, intent),
+        compareRecommendations(left, right, intent, ranking),
       ),
       maxRecommendations,
     ),
@@ -462,7 +666,7 @@ function createRecommendationBuild({
   };
 }
 
-function estimateBuildPrice(components: RecommendationComponents): PriceEstimate | null {
+export function estimateBuildPrice(components: RecommendationComponents): PriceEstimate | null {
   const prices = requiredComponentCategories
     .map((category) => {
       const price = components[category].price;
@@ -521,9 +725,21 @@ function compareRecommendations(
   left: ValidatedRecommendationBuild,
   right: ValidatedRecommendationBuild,
   intent: ExtractedKeyboardIntent,
+  ranking: RankingOptions = {},
 ) {
+  if (ranking.nextStepDown) {
+    const priceDifference =
+      (right.estimatedPrice ?? Number.NEGATIVE_INFINITY) -
+      (left.estimatedPrice ?? Number.NEGATIVE_INFINITY);
+
+    if (priceDifference !== 0) {
+      return priceDifference;
+    }
+  }
+
   const scoreDifference =
-    scoreRecommendation(right, intent) - scoreRecommendation(left, intent);
+    scoreRecommendation(right, intent, ranking) -
+    scoreRecommendation(left, intent, ranking);
 
   if (scoreDifference !== 0) {
     return scoreDifference;
@@ -533,8 +749,26 @@ function compareRecommendations(
     return left.warnings.length - right.warnings.length;
   }
 
-  return (left.estimatedPrice ?? Number.POSITIVE_INFINITY) -
+  const priceDifference =
+    (left.estimatedPrice ?? Number.POSITIVE_INFINITY) -
     (right.estimatedPrice ?? Number.POSITIVE_INFINITY);
+
+  if (priceDifference !== 0 && !Number.isNaN(priceDifference)) {
+    return priceDifference;
+  }
+
+  // Last tie-break on the parts themselves, so two equally good builds always
+  // come out in the same order, whatever order the catalogue arrived in.
+  const leftKey = buildIdentityKey(left);
+  const rightKey = buildIdentityKey(right);
+
+  return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+}
+
+function buildIdentityKey(recommendation: ValidatedRecommendationBuild) {
+  return requiredComponentCategories
+    .map((category) => recommendation.componentIds[category])
+    .join("|");
 }
 
 /**
@@ -608,6 +842,7 @@ function scoreComponentColour(
 export function scoreRecommendation(
   recommendation: ValidatedRecommendationBuild,
   intent: ExtractedKeyboardIntent,
+  ranking: RankingOptions = {},
 ) {
   const { components } = recommendation;
   let score = 100;
@@ -642,7 +877,9 @@ export function scoreRecommendation(
   score += scoreConstraintFit(recommendation, intent);
   score += scoreUseCaseFit(recommendation, intent);
   score += scoreBeginnerFit(recommendation, intent);
-  score += scoreBudgetFit(recommendation, intent);
+  score += ranking.preferHigherSpend
+    ? scorePremiumSpend(recommendation, intent)
+    : scoreBudgetFit(recommendation, intent);
   score += scoreConnectionFit(recommendation, intent);
   score += scoreCatalogConfidence(recommendation);
 
@@ -701,6 +938,7 @@ function collectWarnings(recommendations: ValidatedRecommendationBuild[]) {
 function buildResultExplanations(
   assembly: AssemblyResult,
   intent: ExtractedKeyboardIntent,
+  blocker?: RecommendationBlocker,
 ) {
   if (assembly.recommendations.length > 0) {
     return [
@@ -718,27 +956,35 @@ function buildResultExplanations(
   //
   // The suggestion is intentionally NOT included: the UI renders it separately,
   // and returning it here printed it twice.
-  const nearMiss = buildBudgetNearMiss(intent, assembly.cheapestOverBudget);
-
-  if (nearMiss) {
-    return ["We couldn't find a build inside that budget.", nearMiss];
+  if (blocker?.kind === "budget") {
+    return ["We couldn't find a build inside that budget.", blocker.message];
   }
 
   return [
     "We couldn't put together a complete build for that from the current catalog.",
-    ...buildNoBuildBlockers(intent, assembly.rejectionExplanations).slice(0, 1),
+    blocker?.message ??
+      buildNoBuildBlockers(intent, assembly.rejectionExplanations)[0]!.message,
   ];
 }
+
+const constraintSuggestions: Partial<Record<RecommendationBlocker["kind"], string>> = {
+  named_part: "Try it without that part, or tell me what you like about it and I'll look for something close.",
+  excluded_part: "Allow that part back, or change another preference such as the layout or budget.",
+  connection: "Try a wired board, or a layout that has a wireless board.",
+  colour: "Try another colour, or let keycaps be any colour.",
+};
 
 function buildClarificationPrompt(
   intent: ExtractedKeyboardIntent,
   assembly: AssemblyResult,
+  blocker?: RecommendationBlocker,
 ) {
   if (assembly.recommendations.length > 0) {
     return intent.clarificationNeeded ? intent.clarificationQuestion : null;
   }
 
   return (
+    (blocker ? constraintSuggestions[blocker.kind] : undefined) ??
     buildNoBuildSuggestion(intent, assembly.rejectionExplanations) ??
     intent.clarificationQuestion
   );
@@ -954,6 +1200,40 @@ function scoreBudgetFit(
   return 20 + Math.round(Math.min(efficiency, 0.5) * 20);
 }
 
+/**
+ * "More premium" refine chip only (ranking.preferHigherSpend). The normal
+ * budget score rewards unspent budget, so a raised ceiling still returns the
+ * cheapest build. Here, among builds under the ceiling, the one that uses
+ * more of it scores higher (+20 to +50). Over-budget builds are already
+ * rejected before ranking, and compatibility is untouched: this only orders
+ * builds the rule engine has passed.
+ */
+function scorePremiumSpend(
+  recommendation: ValidatedRecommendationBuild,
+  intent: ExtractedKeyboardIntent,
+) {
+  const catalogBudget = normalizeBudgetForCatalogPricing(intent.budget);
+
+  if (!catalogBudget) {
+    return 0;
+  }
+
+  if (
+    recommendation.estimatedPrice === null ||
+    recommendation.estimatedPriceCurrency !== catalogBudget.currency
+  ) {
+    return -25;
+  }
+
+  const spentShare = recommendation.estimatedPrice / Math.max(catalogBudget.amount, 1);
+
+  if (spentShare > 1) {
+    return -60;
+  }
+
+  return 20 + Math.round(spentShare * 30);
+}
+
 function scoreConnectionFit(
   recommendation: ValidatedRecommendationBuild,
   intent: ExtractedKeyboardIntent,
@@ -1033,20 +1313,23 @@ function buildBudgetNearMiss(
 function buildNoBuildBlockers(
   intent: ExtractedKeyboardIntent,
   rejectionExplanations: string[],
-) {
-  const blockers: string[] = [];
+): RecommendationBlocker[] {
+  const blockers: RecommendationBlocker[] = [];
   const rejectionText = rejectionExplanations.join(" ");
 
   if (intent.layout === "75" && /No catalog candidates were available for: pcb/.test(rejectionText)) {
-    blockers.push(
-      "The current curated catalog does not yet have a verified 75% PCB and stabilizer compatibility path.",
-    );
+    blockers.push({
+      kind: "layout",
+      message:
+        "The current curated catalog does not yet have a verified 75% PCB and stabilizer compatibility path.",
+    });
   }
 
   if (/Estimated build price exceeds/.test(rejectionText)) {
-    blockers.push(
-      "The builds that would work come out above your budget.",
-    );
+    blockers.push({
+      kind: "budget",
+      message: "The builds that would work come out above your budget.",
+    });
   }
 
   if (
@@ -1055,15 +1338,18 @@ function buildNoBuildBlockers(
       rejectionText,
     )
   ) {
-    blockers.push(
-      `The current catalog does not have enough validated ${intent.switchTechnology} switch technology coverage for this request.`,
-    );
+    blockers.push({
+      kind: "switch_technology",
+      message: `The current catalog does not have enough validated ${intent.switchTechnology} switch technology coverage for this request.`,
+    });
   }
 
   if (blockers.length === 0) {
-    blockers.push(
-      "Nothing in the catalog currently matches that combination of preferences.",
-    );
+    blockers.push({
+      kind: "no_candidates",
+      message:
+        "Nothing in the catalog currently matches that combination of preferences.",
+    });
   }
 
   return blockers;

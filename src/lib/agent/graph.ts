@@ -1,87 +1,91 @@
-import { randomUUID } from "node:crypto";
-
-import { END, MemorySaver, START, StateGraph } from "@langchain/langgraph";
+import { END, START, StateGraph } from "@langchain/langgraph";
 
 import {
   keybotRequestSchema,
-  keybotResponseSchema,
   type KeybotRequest,
   type KeybotResponse,
 } from "@/lib/keybot/schemas";
 
 import type { KeybotAgentOptions } from "./options";
-import {
-  answerNode,
-  classifyNode,
-  extractNode,
-  retrieveNode,
-  validateNode,
-} from "./nodes";
-import { KeybotAgentState, type KeybotAgentStateType } from "./state";
+import { agentNode, deterministicNode, guardNode, routeNode } from "./nodes";
+import { KeybotAgentState, type KeybotAgentStateType, type KeybotTrace } from "./state";
 
-// Classifications that warrant the full build pipeline (extract → retrieve →
-// validate). Everything else routes straight to the grounded answer node, which
-// already handles concept/compatibility/small-talk replies deterministically.
-const BUILD_ROUTE = "build_request";
-
-function routeAfterClassify(
-  state: KeybotAgentStateType,
-): "extract" | "compose" {
-  return state.classification === BUILD_ROUTE ? "extract" : "compose";
-}
-
-// Build + compile once at module load. MemorySaver persists state within the
-// process for a given thread_id; cross-turn conversational context is carried
-// explicitly via request.context (conversationHistory/recentMessages), which
-// survives across stateless API requests where in-memory checkpoints do not.
+/**
+ * Keybot (Meg) graph, v2 WS1 stage (b):
+ *
+ *   START → route ─┬─ instant / deterministic ───────────────→ END
+ *                  └─ agent → guard ─┬─ ok ──────────────────→ END
+ *                                    ├─ 1st breach → agent (retry with reason)
+ *                                    └─ 2nd breach / error → deterministic → END
+ *
+ * The keyword router is the only router; the LLM router and the
+ * observability-only extract/retrieve/validate nodes are gone, so a build
+ * request reads the message once.
+ */
 const workflow = new StateGraph(KeybotAgentState)
-  .addNode("classify", classifyNode)
-  .addNode("extract", extractNode)
-  .addNode("retrieve", retrieveNode)
-  .addNode("validate", validateNode)
-  .addNode("compose", answerNode)
-  .addEdge(START, "classify")
-  .addConditionalEdges("classify", routeAfterClassify, {
-    extract: "extract",
-    compose: "compose",
+  .addNode("router", routeNode)
+  .addNode("meg", agentNode)
+  .addNode("guard", guardNode)
+  .addNode("deterministic", deterministicNode)
+  .addEdge(START, "router")
+  .addConditionalEdges("router", (state: KeybotAgentStateType) =>
+    state.route === "agent" ? "meg" : "deterministic",
+  )
+  .addConditionalEdges("meg", (state: KeybotAgentStateType) =>
+    state.response ? END : state.draft ? "guard" : "deterministic",
+  )
+  .addConditionalEdges("guard", (state: KeybotAgentStateType) => {
+    if (state.response) return END;
+    return state.retryReason ? "meg" : "deterministic";
   })
-  .addEdge("extract", "retrieve")
-  .addEdge("retrieve", "validate")
-  .addEdge("validate", "compose")
-  .addEdge("compose", END);
+  .addEdge("deterministic", END);
 
-const checkpointer = new MemorySaver();
-const compiledGraph = workflow.compile({ checkpointer });
+const compiledGraph = workflow.compile();
 
 export { compiledGraph as keybotAgentGraph };
 
+export type KeybotAgentResult = KeybotResponse & {
+  // Internal: tool calls, rounds, breaches, tokens. The API route strips it.
+  trace: KeybotTrace;
+};
+
 /**
- * invokeKeybotAgent — public entry point for the LangGraph Keybot agent.
- *
- * Parses + validates the request, runs the graph (classify → conditional route
- * → grounded answer), and reassembles a schema-valid KeybotResponse. Falls back
- * to a deterministic grounded answer whenever no OpenAI key is present, so the
- * eval runner and offline dev keep working unchanged.
+ * invokeKeybotAgent: the public entry point. Without an OpenAI key it gives
+ * the deterministic answer, exactly as before, so the offline eval and dev
+ * keep working unchanged.
  */
 export async function invokeKeybotAgent(
   input: KeybotRequest,
   options: KeybotAgentOptions = {},
-): Promise<KeybotResponse> {
+): Promise<KeybotAgentResult> {
   const request = keybotRequestSchema.parse(input);
-  const threadId = options.threadId ?? randomUUID();
-
+  const startedAt = Date.now();
   const finalState = await compiledGraph.invoke(
-    { request },
-    { configurable: { thread_id: threadId, keybotOptions: options } },
+    { request, startedAt },
+    { configurable: { keybotOptions: options } },
   );
+  const session = finalState.session;
+  const response = finalState.response!;
 
-  return keybotResponseSchema.parse({
-    answer: finalState.answer,
-    source: finalState.source,
-    usedCatalogContext: finalState.usedCatalogContext,
-    usedRecommendationEngine: finalState.usedRecommendationEngine,
-    relatedComponentIds: finalState.relatedIds,
-    clarificationQuestion: finalState.clarification,
-    error: finalState.error,
-  });
+  return {
+    ...response,
+    trace: {
+      route: finalState.route,
+      classification: finalState.classification,
+      toolCalls: session?.ledger.calls ?? [],
+      toolRounds: session?.toolRounds ?? 0,
+      modelCalls: session?.modelCalls ?? 0,
+      breaches: session?.breaches ?? [],
+      fallback: finalState.fallback?.kind ?? null,
+      usage: session?.usage ?? { inputTokens: 0, outputTokens: 0 },
+      shownBuilds:
+        response.action?.type === "show_builds"
+          ? response.action.result.recommendations.length
+          : response.action?.type === "replace_selected"
+            ? 1
+            : 0,
+      screenAction: response.action?.type ?? null,
+      ms: Date.now() - startedAt,
+    },
+  };
 }

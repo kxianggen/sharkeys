@@ -264,6 +264,12 @@ function getKeybotRequestBodies() {
             role: "assistant" | "user";
           }>;
           selectedComponentIds?: Record<string, string>;
+          currentBuilds?: Array<{
+            id: string;
+            componentIds: Record<string, string>;
+            selected?: boolean;
+          }>;
+          canShowBuilds?: boolean;
         };
         message: string;
       };
@@ -983,20 +989,6 @@ describe("RecommendationDemo", () => {
     ).toBeDisabled();
   });
 
-  it.skip("shows validated recommendation details and vendor-link behavior", async () => {
-    mockFetch();
-    render(<RecommendationDemo mode="configurator" />);
-
-    submitConfiguratorPrompt("Creamy 65% under RM500");
-
-    expect(await screen.findByText(/Start from a build/)).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Technical details"));
-
-    expect(screen.getByText(/Estimated total/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Lucky65 V3/i).length).toBeGreaterThan(0);
-    expect(screen.getByText("Open vendor page")).toBeInTheDocument();
-  });
-
 
 
   it.skip("shows compatible validation status for manual selection", async () => {
@@ -1031,6 +1023,98 @@ describe("RecommendationDemo", () => {
     fireEvent.click(screen.getByRole("button", { name: /Validate manual build/i }));
 
     expect(await screen.findByText("Compatible build")).toBeInTheDocument();
+  });
+
+  it("applies builds Meg puts on screen and sends her the builds on screen (v2 WS1)", async () => {
+    const megBuild = tklRecommendationResult.recommendations[0];
+    expect(megBuild).toBeDefined();
+
+    mockFetch([recommendationResult], {
+      keybotResponse: {
+        answer: "Here are TKL builds instead.",
+        source: "openai",
+        usedCatalogContext: true,
+        usedRecommendationEngine: true,
+        relatedComponentIds: [megBuild.componentIds.case],
+        clarificationQuestion: null,
+        action: { type: "show_builds", result: tklRecommendationResult, note: "TKL builds" },
+      },
+    });
+    render(<RecommendationDemo mode="configurator" />);
+
+    submitConfiguratorPrompt("creamy 65% keyboard under RM500");
+    expect(await screen.findByText(/Start from a build/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Open Meg assistant/i }));
+    const panel = getLastKeybotPanel();
+    fireEvent.change(within(panel).getByLabelText("Meg question"), {
+      target: { value: "can I see a TKL instead?" },
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: /Send Meg question/i }));
+
+    expect(await screen.findByText(/\(via Meg\)/)).toBeInTheDocument();
+    expect(screen.getAllByText(megBuild.components.case.name).length).toBeGreaterThan(0);
+
+    const context = getLastKeybotRequestBody().context;
+    expect(context?.canShowBuilds).toBe(true);
+    expect(context?.currentBuilds?.map((build) => build.id)).toEqual(
+      recommendationResult.recommendations.map((build) => build.id),
+    );
+    expect(context?.currentBuilds?.[0]?.selected).toBe(true);
+  });
+
+  async function askMeg(question: string) {
+    submitConfiguratorPrompt("creamy 65% keyboard under RM500");
+    expect(await screen.findByText(/Start from a build/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Open Meg assistant/i }));
+    const panel = getLastKeybotPanel();
+    fireEvent.change(within(panel).getByLabelText("Meg question"), { target: { value: question } });
+    fireEvent.click(within(panel).getByRole("button", { name: /Send Meg question/i }));
+  }
+
+  const megReply = (answer: string) => ({
+    answer,
+    source: "openai" as const,
+    usedCatalogContext: true,
+    usedRecommendationEngine: true,
+    relatedComponentIds: [],
+    clarificationQuestion: null,
+  });
+
+  it("applies Meg's swap: the selected card changes in place, with a via-Meg note (v2 WS1 stage c)", async () => {
+    const swapped = tklRecommendationResult.recommendations[0];
+    mockFetch([recommendationResult], {
+      keybotResponse: {
+        ...megReply("I've swapped it."),
+        action: { type: "replace_selected", index: 0, build: swapped, note: "Swapped" },
+      },
+    });
+    render(<RecommendationDemo mode="configurator" />);
+
+    await askMeg("same build but different case");
+
+    expect(await screen.findByText(/(via Meg)/)).toBeInTheDocument();
+    expect(screen.getAllByText(swapped.components.case.name).length).toBeGreaterThan(0);
+  });
+
+  it("applies Meg's select_build: the card is selected and the note says so (v2 WS1 stage c)", async () => {
+    expect(recommendationResult.recommendations.length).toBeGreaterThan(1);
+    mockFetch([recommendationResult], {
+      keybotResponse: { ...megReply("Build 2 it is."), action: { type: "select_build", index: 1, note: "Build 2 selected" } },
+    });
+    render(<RecommendationDemo mode="configurator" />);
+
+    await askMeg("ok build 2 then");
+
+    expect(await screen.findByText("Build 2 selected (via Meg)")).toBeInTheDocument();
+
+    // The next question tells Meg that build 2 is now the selected one.
+    const panel = getLastKeybotPanel();
+    fireEvent.change(within(panel).getByLabelText("Meg question"), { target: { value: "why this one?" } });
+    fireEvent.click(within(panel).getByRole("button", { name: /Send Meg question/i }));
+    await waitFor(() => {
+      expect(getLastKeybotRequestBody().context?.currentBuilds?.[1]?.selected).toBe(true);
+    });
   });
 
   it("does not show a fake selected preview for no-build responses", async () => {

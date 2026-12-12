@@ -3,7 +3,7 @@ import type OpenAI from "openai";
 import { z } from "zod";
 
 import { invokeKeybotAgent } from "@/lib/agent/graph";
-import { defaultVisionModel } from "@/lib/ai";
+import { defaultVisionModel, extractKeyboardIntent } from "@/lib/ai";
 import { generateRecommendationsFromMessage } from "@/lib/recommendations";
 import {
   getCatalogComponents,
@@ -75,13 +75,21 @@ export type KeybotFacts = {
 const maxRelevantComponents = 8;
 const maxRelatedComponentIds = 8;
 
-const keybotOpenAIOutputSchema = z
+export const keybotOpenAIOutputSchema = z
   .object({
     answer: z.string().min(1).max(1400),
     relatedComponentIds: z.array(z.string().min(1)).max(maxRelatedComponentIds),
     clarificationQuestion: z.string().min(1).nullable(),
   })
   .strict();
+
+// Meg (the agent) answers in at most 600 characters; the build cards carry
+// the parts and prices. The legacy compose above keeps 1,400.
+export const AGENT_MAX_ANSWER_CHARS = 600;
+
+export const agentOutputSchema = keybotOpenAIOutputSchema.extend({
+  answer: z.string().min(1).max(AGENT_MAX_ANSWER_CHARS),
+});
 
 // Base grounding rules for Meg's OpenAI-composed reply. OpenAI may reformat the
 // deterministic facts but never authors product/price/compatibility claims.
@@ -114,7 +122,7 @@ export function composeKeybotSystemPrompt(hasImage: boolean): string {
 // Meg can actually see. The grounding principle is absolute: Meg may describe
 // what is observable but must never assert a specific brand/model as fact from
 // an image.
-const imageHonestyRules = [
+export const imageHonestyRules = [
   "A build photo from this post is attached and you can see it. Ground your answer in what the image actually shows.",
   'You MAY describe directly observable properties in hedged language: layout size (e.g. 60%, 65%, TKL), apparent colour and finish, and obvious materials — phrase them as your read of the photo ("that looks like a sage-green 65% case"), never as certain fact.',
   'Colour is directly observable, so you may assess it (e.g. "more of a sage/muted green than a forest green") — still framed as how the photo reads to you, not absolute fact.',
@@ -241,13 +249,20 @@ export async function prepareKeybotFacts(
   request: KeybotRequest,
   classification: KeybotClassification,
   options: GenerateKeybotResponseOptions = {},
+  // v2 WS1. "default": the legacy single-call compose (TTFT bench).
+  // "offline": recommendations read the message with the keyword parser only,
+  // so the deterministic answer never makes a second AI call.
+  // "agent": no recommendations; the agent searches with its own tool.
+  mode: KeybotFactsMode = "default",
 ): Promise<KeybotFacts> {
   const catalogComponents = needsCatalogComponents(request, classification)
     ? options.catalogComponents ?? (await getCatalogComponents())
     : [];
 
-  return buildKeybotFacts(request, catalogComponents, classification);
+  return buildKeybotFacts(request, catalogComponents, classification, mode);
 }
+
+export type KeybotFactsMode = "default" | "offline" | "agent";
 
 // The OpenAI compose request for a grounded reply. Shared by the live
 // `responses.parse` call and the time-to-first-token bench
@@ -303,6 +318,7 @@ async function buildKeybotFacts(
   request: KeybotRequest,
   catalogComponents: readonly KeyboardComponent[],
   classification: KeybotClassification,
+  mode: KeybotFactsMode,
 ): Promise<KeybotFacts> {
   const relevantComponents = shouldSearchCatalogRelevance(classification)
     ? findRelevantCatalogComponents(request.message, catalogComponents)
@@ -318,10 +334,16 @@ async function buildKeybotFacts(
       )
     : null;
   const recommendationResult =
-    classification === "build_request"
+    classification === "build_request" && mode !== "agent"
       ? await generateRecommendationsFromMessage(
           { message: request.message },
-          { catalogComponents },
+          {
+            catalogComponents,
+            extraction:
+              mode === "offline"
+                ? await extractKeyboardIntent({ message: request.message }, { apiKey: "" })
+                : undefined,
+          },
         )
       : null;
   const clarificationQuestion = buildClarificationQuestion(
@@ -487,11 +509,34 @@ function isSmallTalkMessage(text: string) {
   );
 }
 
-function isCapabilityHelpMessage(text: string) {
-  const normalized = text.replace(/[!?.,]/g, " ").replace(/\s+/g, " ").trim();
+// Leading fillers ("lol ok", "ok can,", "so") and trailing particles
+// ("lah", "ah") don't change what is being asked.
+function stripChatFillers(text: string) {
+  const normalized = text.toLowerCase().replace(/[!?.,]/g, " ").replace(/\s+/g, " ").trim();
 
-  return /^(help|what can you do|what do you do|how can you help|how can you help me|what can keybot do)$/.test(
-    normalized,
+  return normalized
+    // "can" is filler in "ok can, how to buy", not in "can I order".
+    .replace(/^((lol|haha|ok|okay|okok|can(?! (i|we|you|u)\b)|so|hmm|then|alright|nice|cool)\s+)+/, "")
+    .replace(/(\s+(lah|la|leh|lor|ah|then|ya))+$/, "")
+    .trim();
+}
+
+const buyQuestionPattern =
+  /^(how (do|can) (i|we) (buy|order|purchase)|how to (buy|order|purchase)|where (do|can) (i|we) (buy|order|get)|where to (buy|order|get)|can (i|we) (buy|order|purchase))( (this|it|these|them|one|this one|this build|the parts|the build|from you|here))*$/;
+
+function isBuyQuestion(text: string) {
+  return buyQuestionPattern.test(stripChatFillers(text));
+}
+
+function isCapabilityHelpMessage(text: string) {
+  const normalized = stripChatFillers(text);
+
+  return (
+    /^(help|what can you do|what do you do|how can you help|how can you help me|what can keybot do)$/.test(
+      normalized,
+    ) ||
+    /^what (else )?(can|do) (you|u|keybot|meg) do( for me)?$/.test(normalized) ||
+    isBuyQuestion(normalized)
   );
 }
 
@@ -657,7 +702,9 @@ function buildDeterministicAnswer(facts: Omit<KeybotFacts, "deterministicAnswer"
   }
 
   if (facts.classification === "capability_help") {
-    return buildCapabilityHelpAnswer();
+    return isBuyQuestion(facts.request.message)
+      ? buildBuyQuestionAnswer()
+      : buildCapabilityHelpAnswer();
   }
 
   if (facts.classification === "cost_reduction") {
@@ -724,6 +771,13 @@ function buildCapabilityHelpAnswer() {
   return [
     "I can explain keyboard terms, recommend builds where every part is verified compatible, explain why a build was chosen, check compatibility, and suggest cheaper directions for a selected build.",
     "Everything I say comes from the sharkeys catalog and its compatibility rules, so I won't invent products, stock, prices, vendors, or fit claims.",
+  ].join(" ");
+}
+
+function buildBuyQuestionAnswer() {
+  return [
+    "sharkeys doesn't sell parts or take orders: it helps you pick parts that fit together.",
+    'To buy, open Browse and find each part of your build; where we know a seller, the part shows a "View vendor listing" link.',
   ].join(" ");
 }
 
@@ -1129,7 +1183,7 @@ function buildClarificationQuestion(
 // formatting differences ("RM 130" vs "MYR130.00") cannot dodge the guard.
 // Includes the summed selected-build total, since phrasing a legitimate total
 // is expected model behaviour.
-function collectGroundedAmounts(facts: KeybotFacts) {
+export function collectGroundedAmounts(facts: KeybotFacts) {
   const amounts = new Set<string>();
   const add = (value: number | null | undefined) => {
     if (typeof value === "number" && Number.isFinite(value)) {
@@ -1207,7 +1261,7 @@ function sanitizeOpenAIAnswer(
   return trimmed;
 }
 
-function createFallbackResponse(
+export function createFallbackResponse(
   facts: KeybotFacts,
   source: KeybotSource,
   options: { error?: string } = {},
@@ -1277,7 +1331,7 @@ export function buildOpenAIPromptPayload(facts: KeybotFacts) {
   };
 }
 
-function getRecentMessages(request: KeybotRequest) {
+export function getRecentMessages(request: KeybotRequest) {
   return (
     request.context?.recentMessages ??
     request.context?.conversationHistory ??
@@ -1285,7 +1339,7 @@ function getRecentMessages(request: KeybotRequest) {
   );
 }
 
-function toComponentFact(component: KeyboardComponent) {
+export function toComponentFact(component: KeyboardComponent) {
   return {
     id: component.id,
     category: component.category,
@@ -1313,7 +1367,7 @@ function toComponentFact(component: KeyboardComponent) {
   };
 }
 
-function collectRelatedComponentIds(facts: KeybotFacts) {
+export function collectRelatedComponentIds(facts: KeybotFacts) {
   const ids = new Set<string>();
 
   for (const component of facts.relevantComponents) {
@@ -1372,7 +1426,7 @@ function getMetadataString(
   return typeof value === "string" ? value : undefined;
 }
 
-function formatOpenAIError(error: unknown) {
+export function formatOpenAIError(error: unknown) {
   if (error instanceof Error && error.message) {
     return `OpenAI Keybot generation failed: ${error.message}`;
   }

@@ -1,0 +1,24 @@
+# WS5 Ollama Modelfile. One template for every Qwen3.5 contender, so the only
+# difference between them is the weights. ml/ws5/make-ollama-models.sh fills
+# in FROM and runs `ollama create`.
+#
+# The TEMPLATE reproduces Qwen3.5's own chat template with thinking OFF,
+# exactly as used in training (ml/ws5/train_lora.ipynb, cell 5):
+#   <|im_start|>system\n{system}<|im_end|>\n<|im_start|>user\n{message}<|im_end|>\n
+#   <|im_start|>assistant\n<think>\n\n</think>\n\n
+# A template mismatch between training and inference is the most common
+# reason a fine-tuned model does worse after export (Unsloth docs).
+FROM __GGUF__
+TEMPLATE """{{- range .Messages }}{{ if eq .Role "system" }}<|im_start|>system
+{{ .Content }}<|im_end|>
+{{ else if eq .Role "user" }}<|im_start|>user
+{{ .Content }}<|im_end|>
+{{ end }}{{ end }}<|im_start|>assistant
+<think>
+
+</think>
+
+"""
+PARAMETER stop "<|im_end|>"
+PARAMETER temperature 0
+PARAMETER num_ctx 2048
