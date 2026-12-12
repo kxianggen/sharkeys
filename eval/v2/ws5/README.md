@@ -1,6 +1,6 @@
 # eval/v2/ws5: LoRA fine-tuning experiment (WS5)
 
-Can a small open model, fine-tuned with LoRA, do Sharkeys' intent extraction as well as the API model? Side track, **not shipped**, not wired into the app. Brief and report: `docs/v2/WS5-lora.md`. Results: `eval/v2/results/*-v2-ws5-lora-contenders*.md`.
+Can a small open model, fine-tuned with LoRA, do Sharkeys' intent extraction as well as the API model? Side track, **not shipped**, not wired into the app. Report: the `v2` branch, `docs/v2/WS5-lora.md` (not on master). Results: `eval/v2/results/*-v2-ws5-lora-contenders*.md`.
 
 | file | what | made by |
 |---|---|---|

@@ -7,7 +7,7 @@
  * a value the user did not state.
  *
  * Tuned on the DEV split of the messy set only (WS0 rule), plus the wording
- * named in `docs/v2/ws0-baseline-findings.md` and the WS1 brief.
+ * named in the WS0 baseline findings (WS1 work list).
  */
 
 const NUMBER_WORDS: Record<string, number> = {
