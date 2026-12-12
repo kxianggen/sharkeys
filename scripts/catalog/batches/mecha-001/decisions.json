@@ -685,9 +685,9 @@
       "note": ""
     },
     "mecha:zuoya-gmk67-65-custom-mechanical-keyboard": {
-      "decision": "pending",
+      "decision": "reject",
       "fixes": {},
-      "note": "auto-approval withdrawn: duplicate: possibly the same product as existing \"case_gmk67_65_plastic\" (same brand and model code); duplicate: possibly the same product as existing \"pcb_gmk67_65_hotswap\" (same brand and model code); duplicate: possibly the same product as existing \"plate_gmk67_65_pc\" (same brand and model code); duplicate: possibly the same product as existing \"plate_gmk67_65_brass\" (same brand and model code); duplicate: possibly the same product as existing \"plate_gmk67_65_aluminum\" (same brand and model code); duplicate: possibly the same product as existing \"plate_gmk67_65_pom\" (same brand and model code)",
+      "note": "rejected by Jayson (2026-12-12): duplicate of the existing GMK67 kit (case_gmk67_65_plastic, pcb_gmk67_65_hotswap, GMK67 plates); this V2 listing is sold out in every variant",
       "auto": false
     },
     "mecha:zuoya-gmk26-wireless-custom-numpad": {
@@ -785,9 +785,9 @@
       "note": ""
     },
     "mecha:zuoya-gmk104-100-full-size-custom-mechanical-keyboard": {
-      "decision": "pending",
+      "decision": "reject",
       "fixes": {},
-      "note": "auto-approval withdrawn: duplicate: possibly the same product as existing \"case_gmk104_full_abs\" (same brand and model code); duplicate: possibly the same product as existing \"pcb_gmk104_full_hotswap\" (same brand and model code); duplicate: possibly the same product as existing \"plate_gmk104_full_pc\" (same brand and model code)",
+      "note": "rejected by Jayson (2026-12-12): duplicate of the existing Zuoya GMK104 kit (case_gmk104_full_abs, pcb_gmk104_full_hotswap, plate_gmk104_full_pc)",
       "auto": false
     },
     "mecha:hmx-x-yg-macchiato-linear-switch": {
